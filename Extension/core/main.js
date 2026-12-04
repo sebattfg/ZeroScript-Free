@@ -11,6 +11,63 @@
 // site-specific goes through P (the provider). Our OWN UI (panel, chips,
 // banners…) is plain DOM we create ourselves and is allowed here.
 
+// ════════════════════════════════════════════════════════════════════════
+// HUMAN PACING ENGINE v1.6.0 (Anti-Bot Protection)
+// Диапазон: 3.12634с — 10.723489с (случайное значение при каждом вызове)
+// ════════════════════════════════════════════════════════════════════════
+const HUMAN_PACER = {
+    // Границы диапазона в миллисекундах (как запрошено: точность до микросекунд)
+    MIN_DELAY_MS: 3126.34,    
+    MAX_DELAY_MS: 10723.489,  
+
+    /**
+     * Генерирует случайную паузу и ждет её завершения.
+     * Имитирует время, которое человек тратит на чтение ответа и обдумывание следующего шага.
+     */
+    async think() {
+        if (A.stop) return; // Мгновенный выход, если пользователь нажал Stop
+
+        const range = this.MAX_DELAY_MS - this.MIN_DELAY_MS;
+        // Генерация случайного числа с плавающей точкой внутри диапазона
+        const delay = this.MIN_DELAY_MS + (Math.random() * range);
+        
+        // Логирование для отладки (показывает реальное время ожидания)
+        diag("human_pacer.think", { 
+            delaySec: (delay / 1000).toFixed(6), 
+            minSec: (this.MIN_DELAY_MS / 1000).toFixed(6),
+            maxSec: (this.MAX_DELAY_MS / 1000).toFixed(6)
+        });
+
+        // Ожидание с возможностью прерывания (если нужно добавить проверку A.stop внутри цикла)
+        await new Promise(resolve => {
+            let elapsed = 0;
+            const step = 50; // Проверяем флаг остановки каждые 50мс
+            const timer = setInterval(() => {
+                elapsed += step;
+                if (elapsed >= delay || A.stop) {
+                    clearInterval(timer);
+                    resolve();
+                }
+            }, step);
+        });
+    },
+
+    /**
+     * Экстренная пауза при получении ошибки 429 (Rate Limit).
+     * Увеличивает диапазон в 2 раза на один цикл.
+     */
+    async emergencyWait() {
+        console.warn("⚠️ [ZeroScript] Rate Limit (429) detected! Extending pause...");
+        const extendedMin = this.MIN_DELAY_MS * 2;
+        const extendedMax = this.MAX_DELAY_MS * 2;
+        const range = extendedMax - extendedMin;
+        const delay = extendedMin + (Math.random() * range);
+        
+        diag("human_pacer.emergency", { delaySec: (delay / 1000).toFixed(3) });
+        await new Promise(r => setTimeout(r, delay));
+    }
+};
+
 (() => {
   "use strict";
   const P = ZSProvider;
@@ -310,6 +367,8 @@
     return !A.stop;
   }
 
+  
+
   // Park while the tab is hidden and report how long we were parked, so callers
   // can slide their timers forward by that amount. Without this, every deadline
   // inside waitForResponse (inactivity timeout, warm-up, text-stability) keeps
@@ -341,6 +400,7 @@
   }
 
   async function submitAndGetBase(text, images) {
+    await HUMAN_PACER.think()
     captureSendToken();
     diag("send", { text: String(text).slice(0, 60), busy: P.isBusyNow() });
     A.injecting = true;
@@ -3478,7 +3538,18 @@
     // "light" | "dark" | null (no explicit signal).
     function pageThemeHint() {
       const de = document.documentElement, b = document.body;
-      const cls = (de.className + " " + (b ? b.className : "")).toLowerCase();
+      // Read only the HOST's own classes. Our own markers (zs-light, zs-site-*)
+      // live on this same <html>, and the tests below are word matches over the
+      // raw class string: once applyTheme() adds .zs-light, the NEXT pass
+      // matches "light" inside our own class name and the hint returns "light"
+      // forever. The poisoned hint then outranks the host's explicit
+      // data-theme, and the UI paints its light palette over a dark page - seen
+      // live on chatgpt.com's Codex skin (<html class="... zs-light"
+      // data-theme="dark">: washed-out text, unreadable warning, white menu).
+      // Strip every zs-* class so detection can only feed on host signals.
+      const hostClasses = (c) =>
+        String(c || "").split(/\s+/).filter((x) => x && !/^zs[-_]/i.test(x)).join(" ");
+      const cls = (hostClasses(de.className) + " " + (b ? hostClasses(b.className) : "")).toLowerCase();
       if (/\bdark\b/.test(cls)) return "dark";
       if (/\blight\b/.test(cls)) return "light";
       const attr = (de.getAttribute("data-theme") || de.getAttribute("data-color-mode") ||
