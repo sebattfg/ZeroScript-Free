@@ -2,6 +2,43 @@
 
 All notable changes to ZeroScript Free are documented here.
 
+## [1.6.0] - 2026-11-21
+
+### Fixed
+- **ChatGPT: the ZeroScript bar looks native again on the new "Codex" composer.**
+  ChatGPT's late-2026 redesign (the Codex-style `local-chatgpt` threads) broke
+  the bar twice at once. First, the theme detector fed on its own output: it
+  adds a `zs-light` class to `<html>` and then reads `<html>`'s classes back,
+  so once light mode was ever detected it stuck forever - even with
+  `data-theme="dark"` on the page, the bar painted its light palette over the
+  dark Codex skin: washed-out text, an unreadable warning and a white settings
+  menu. Detection now ignores every `zs-*` class of ours and only trusts host
+  signals. Second, the composer's rounded surface no longer carries the class
+  the bar mounted into, so a fallback wedged it ABOVE the input card - outside
+  it, above the quota banner - where it floated as a stray strip. The bar now
+  anchors to the card itself (via its semantic `data-composer-*` attributes)
+  and reads as a header row inside it, and the editor is matched directly by
+  `data-composer-markdown` instead of through a generic contenteditable
+  fallback.
+- **Auto-turns are snappy again: the human-paced send pause is back to a
+  reaction-time scale.** PR #121 stretched the random pre-send pause to
+  3.4-16.8 seconds; every automatic turn then crawled for up to ~17s and read
+  as "the agent hung". The pause is back to 0.4-1.4s (pure rhythm
+  camouflage), because the frequency-cap drip loop it tried to mask is
+  already handled by the rate-limit latch.
+
+### Changed
+- **The bridge pins `websockets` to `>=12,<18` and speaks both handshake
+  APIs.** The Origin check now reads the handshake through the legacy
+  attributes (websockets <= 13.x) or the asyncio ones (14.0+), and `start.bat`
+  installs - and, if an earlier unbounded install pulled an unknown future
+  major, downgrades to - the validated range instead of "latest".
+- **Browser-extension ids are now pinned per install, like the token.** The
+  bridge accepts a first-seen extension id and writes it to
+  `bridge_extension_ids.txt` (git-ignored, never committed); unknown ids are
+  refused. The token warning banner and `.gitignore` cover the new file too.
+- Version bumped to 1.6.0 across the extension manifest and the bridge.
+
 ## [1.5.5] - 2026-09-10
 
 ### Fixed

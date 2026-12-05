@@ -148,6 +148,18 @@ html.zs-light #zs-bar.zs-bar-anchored {
    radius so both edges clear the corners cleanly. */
 #zs-bar.zs-bar-anchored.zs-prov-meta { padding-left: 30px; padding-right: 30px; }
 
+/* ChatGPT 2026-11 "Codex" composer: the bar anchors to the rounded input card
+   (ComposerLayoutRoot, selected via [data-composer-surface-variant] - see
+   chatgpt.js barAnchor; the classic in-flow mount above is unchanged). That
+   card has a ~26px corner radius, so the anchored bar's ends run under the
+   curve exactly like Meta's - inset the content the same way. The card is also
+   compact (single-line layout), so trim the strip's vertical padding a touch
+   vs the generic anchored look: it must read as one of the card's own header
+   rows, not a foreign panel bolted on top. */
+#zs-bar.zs-bar-anchored.zs-prov-chatgpt {
+  padding: 7px 24px 9px;
+}
+
 #zs-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; cursor: help; }
 #zs-dot.on { background: #34d399; box-shadow: 0 0 8px #34d399; }
 #zs-dot.warn { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }

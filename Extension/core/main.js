@@ -11,63 +11,6 @@
 // site-specific goes through P (the provider). Our OWN UI (panel, chips,
 // banners…) is plain DOM we create ourselves and is allowed here.
 
-// ════════════════════════════════════════════════════════════════════════
-// HUMAN PACING ENGINE v1.6.0 (Anti-Bot Protection)
-// Диапазон: 3.12634с — 10.723489с (случайное значение при каждом вызове)
-// ════════════════════════════════════════════════════════════════════════
-const HUMAN_PACER = {
-    // Границы диапазона в миллисекундах (как запрошено: точность до микросекунд)
-    MIN_DELAY_MS: 3126.34,    
-    MAX_DELAY_MS: 10723.489,  
-
-    /**
-     * Генерирует случайную паузу и ждет её завершения.
-     * Имитирует время, которое человек тратит на чтение ответа и обдумывание следующего шага.
-     */
-    async think() {
-        if (A.stop) return; // Мгновенный выход, если пользователь нажал Stop
-
-        const range = this.MAX_DELAY_MS - this.MIN_DELAY_MS;
-        // Генерация случайного числа с плавающей точкой внутри диапазона
-        const delay = this.MIN_DELAY_MS + (Math.random() * range);
-        
-        // Логирование для отладки (показывает реальное время ожидания)
-        diag("human_pacer.think", { 
-            delaySec: (delay / 1000).toFixed(6), 
-            minSec: (this.MIN_DELAY_MS / 1000).toFixed(6),
-            maxSec: (this.MAX_DELAY_MS / 1000).toFixed(6)
-        });
-
-        // Ожидание с возможностью прерывания (если нужно добавить проверку A.stop внутри цикла)
-        await new Promise(resolve => {
-            let elapsed = 0;
-            const step = 50; // Проверяем флаг остановки каждые 50мс
-            const timer = setInterval(() => {
-                elapsed += step;
-                if (elapsed >= delay || A.stop) {
-                    clearInterval(timer);
-                    resolve();
-                }
-            }, step);
-        });
-    },
-
-    /**
-     * Экстренная пауза при получении ошибки 429 (Rate Limit).
-     * Увеличивает диапазон в 2 раза на один цикл.
-     */
-    async emergencyWait() {
-        console.warn("⚠️ [ZeroScript] Rate Limit (429) detected! Extending pause...");
-        const extendedMin = this.MIN_DELAY_MS * 2;
-        const extendedMax = this.MAX_DELAY_MS * 2;
-        const range = extendedMax - extendedMin;
-        const delay = extendedMin + (Math.random() * range);
-        
-        diag("human_pacer.emergency", { delaySec: (delay / 1000).toFixed(3) });
-        await new Promise(r => setTimeout(r, delay));
-    }
-};
-
 (() => {
   "use strict";
   const P = ZSProvider;
@@ -75,30 +18,51 @@ const HUMAN_PACER = {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const log = (...a) => console.log("[zeroscript]", ...a);
 
-  // ── Human-paced sends (RNG pause before every injection) ────────────────
-  // A small RANDOM human-reaction-time pause before each send so the gap
-  // between two messages is never perfectly regular (behavioral risk-scoring
-  // reads a machine-gun rhythm as a bot signal). Kept SMALL (0.4s-1.4s):
-  // the 3.389s-16.82s range tried in PR #121 made every auto-turn crawl for
-  // up to ~17s and users read that as "the agent hung" - while the thing it
-  // aimed to prevent (the frequency-cap drip loop) is already handled by the
-  // rate-limit LATCH below. This is rhythm camouflage only.
-  // REVERT: flip HUMANIZE_SEND to false - single toggle, no other changes
-  // needed.
-  const HUMANIZE_SEND = true;
-  const SEND_JITTER_MS = [400, 1400]; // [min, max] ms, uniform RNG per send
-  async function jitterBeforeSend() {
-    if (!HUMANIZE_SEND || A.stop) return;
-    const [lo, hi] = SEND_JITTER_MS;
-    const waitMs = lo + Math.random() * (hi - lo);
-    diag("send.jitter", { waitMs: Math.round(waitMs) });
-    // Sleep in small slices so a user Stop cuts the pause short instead of
-    // holding the "Agent is working" state after the click.
-    const until = Date.now() + waitMs;
-    while (Date.now() < until && !A.stop) {
-      await sleep(Math.min(150, until - Date.now()));
+  // ── Human pacing engine (one small random human pause per send) ──────────
+  // v1.6.0 shipped HUMAN_PACER at module TOP LEVEL, where it could not see
+  // A/diag (both live inside this IIFE) - every think() call died with
+  // `ReferenceError: A is not defined` and took the whole turn down with it.
+  // Its 50ms setInterval clock also drifted badly in hidden tabs (elapsed
+  // grows 50ms per throttled tick, so a "6s" pause could stretch for
+  // minutes), and it STACKED a 3.1-10.7s pause on top of the old 0.4-1.4s
+  // send jitter. This is the merged and fixed engine: ONE pause before each
+  // send attempt, which is
+  //   - small by default (0.4-1.4s): pure rhythm camouflage, never a crawl;
+  //   - heat-aware: bursts of back-to-back auto-sends get gently more spacing
+  //     (+220ms per consecutive auto-send, hard cap 2.4s total);
+  //   - sliced on wall clock: a user Stop cuts the pause within 150ms, and
+  //     hidden-tab timer throttling cannot stretch it (no setInterval);
+  //   - single toggle: HUMAN_PACER.HUMANIZE = false disables it entirely.
+  // Rate limiting is NOT this engine's job - the A.rateLimitHold latch
+  // (tripRateLimit) already stops every automatic send on first sighting.
+  const HUMAN_PACER = {
+    HUMANIZE: true,       // single toggle - flip to false to disable pacing
+    MIN_DELAY_MS: 400,    // floor: a human reaction beat
+    MAX_DELAY_MS: 1400,   // ceiling: never readable as "the agent hung"
+    HEAT_STEP_MS: 220,    // extra spacing per consecutive auto-send
+    HEAT_CAP_MS: 2400,    // hard ceiling even in long bursts
+    _heat: 0,             // consecutive auto-sends since last user message
+
+    // A real user message = fresh intent: reset the burst counter, because
+    // an assistant answering right after its human needs no extra spacing.
+    noteUserMessage() { this._heat = 0; },
+
+    async think() {
+      if (!this.HUMANIZE || A.stop) return;
+      this._heat = Math.min(this._heat + 1, 12);
+      const extra = (this._heat - 1) * this.HEAT_STEP_MS;
+      const lo = Math.min(this.MIN_DELAY_MS + extra, this.HEAT_CAP_MS);
+      const hi = Math.min(this.MAX_DELAY_MS + extra, this.HEAT_CAP_MS);
+      const waitMs = lo + Math.random() * (hi - lo);
+      diag("human_pacer.think", { waitMs: Math.round(waitMs), heat: this._heat });
+      // Wall-clock slices only: a user Stop cuts the pause within one slice,
+      // and throttled background tabs cannot inflate the real wait.
+      const until = Date.now() + waitMs;
+      while (Date.now() < until && !A.stop) {
+        await sleep(Math.min(150, until - Date.now()));
+      }
     }
-  }
+  };
 
   // ── Rate-limit cutoff ("Messages too frequent. Try again later") ────────
   // When the site refuses a turn because messages come too fast, the OLD
@@ -400,7 +364,6 @@ const HUMAN_PACER = {
   }
 
   async function submitAndGetBase(text, images) {
-    await HUMAN_PACER.think()
     captureSendToken();
     diag("send", { text: String(text).slice(0, 60), busy: P.isBusyNow() });
     A.injecting = true;
@@ -447,7 +410,7 @@ const HUMAN_PACER = {
           diag("send.waitVisible", { tries });
           if (!(await waitVisible()) || A.stop) break; // park (no cap) until foreground; break only on user stop
         }
-        await jitterBeforeSend();
+        await HUMAN_PACER.think();
         diag("submit.typeAndSend", { hasImages: !!(images && images.length) });
         await P.typeAndSend(text, images);
         // Re-arm the pre-hide window NOW that typeAndSend has returned (the send
@@ -4489,6 +4452,7 @@ const HUMAN_PACER = {
       // where that manual send re-enables the agent.
       A.userStopped = false;
       A.rateLimitHold = false;
+      HUMAN_PACER.noteUserMessage(); // fresh human intent: reset pacing heat
       bumpSys("users");
       captureSendToken(); // identity of the assistant turn before this reply
       // A Stop clicked during this 300ms window sets A.userStopped → honor it and

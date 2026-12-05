@@ -7,15 +7,30 @@
 // SUPPORTED_HOSTS + main.js AI_SITES).
 //
 // ChatGPT DOM notes (re-validated live, 2026-08 - chatgpt.com, logged in, fr-FR):
+//  - RE-VALIDATED 2026-11 from a user-supplied live page save (Codex "local
+//    chatgpt" thread, ru-RU, dark theme, saved DOM): the composer was
+//    redesigned AGAIN and #prompt-textarea is GONE. The editor is
+//    <div class="ProseMirror" contenteditable="true" data-composer-markdown
+//    role="textbox" aria-label="Спросить ChatGPT"> - no id, no data-testid. The
+//    submit control has no id in the empty state and every visible control is
+//    type="button". The rounded input card is the ComposerLayoutRoot-* div
+//    carrying SEMANTIC data-composer-* attributes (data-composer-surface-
+//    variant, data-composer-layout, data-composer-body, data-composer-input,
+//    data-composer-markdown); its classes are CSS-module hashes that churn
+//    every deploy, so data-attributes are the stable handle. The wrapper
+//    <form data-chatgpt-composer> also hosts quota banners ABOVE the card -
+//    the bar must NEVER mount there (it detached above the banner and read as
+//    a stray artifact; see barMount/barAnchor).
 //  - HARDENED 2026-11: OpenAI renames composer internals without notice (the
 //    2026-09 redesign moved the bar's grid template), and we cannot probe the
 //    live DOM from the dev environment (chatgpt.com refuses datacenter IPs).
 //    So every composer touchpoint now degrades through fallbacks instead of
 //    dying on a rename: getEditor() walks S.editorList (id → testid →
-//    contenteditable), submitBtn adds testid + form-submit fallbacks, and
-//    barMount() falls back to the wrapping <form> when the surface class is
-//    renamed. When a fallback fires, a console.warn names the selector - that
-//    line is what a user report should contain.
+//    data-attrs → contenteditable), submitBtn adds testid + form-submit
+//    fallbacks, and the bar prefers the classic in-flow surface mount, then
+//    the Codex card anchor, then the core's floating bar. When a fallback
+//    fires, a console.warn names the selector - that line is what a user
+//    report should contain.
 //  - React app. One message = a <div data-message-author-role="user|assistant">
 //    carrying a stable data-message-id (a UUID). There is NO <article> wrapper
 //    anymore, so these elements alternate in DOM order and map 1:1 onto the
@@ -86,6 +101,9 @@ const ZSProvider = (() => {
     editorList: [
       "#prompt-textarea",
       "textarea[data-testid='prompt-textarea']",
+      // 2026-11 Codex composer: the editor has NO id and NO testid (see the
+      // header notes) - data-composer-markdown is the semantic handle.
+      "div[data-composer-markdown][contenteditable='true']",
       "form div[contenteditable='true']",
       "div[contenteditable='true'][id*='prompt']",
       "form [contenteditable='true']",
@@ -367,11 +385,15 @@ const ZSProvider = (() => {
     const ed = getEditor();
     if (!ed) return null;
     // Canonical: the rounded surface carrying --composer-surface-primary.
-    // Fallback: the wrapping <form> - a 2026-09-style rename of the surface
-    // class must degrade to an in-flow bar on top of the composer (the form's
-    // first child), never to no bar at all. topArea() below is a no-op on a
-    // non-grid form, so the bar just stacks above the editor.
-    const box = ed.closest("[class*='composer-surface']") || ed.closest("form");
+    // NO <form> fallback anymore: the 2026-11 Codex composer has no
+    // composer-surface class, and the old form fallback mounted the bar as the
+    // form's FIRST child - OUTSIDE the input card, above the quota banner,
+    // where the transparent "inside" skin floats in empty space and reads as
+    // a stray artifact (that is exactly what a live 2026-11 save showed). The
+    // Codex card is handled by barAnchor() below; a truly unknown layout
+    // degrades to the core's floating bar, which never enters the site's
+    // framework DOM and therefore cannot break its layout.
+    const box = ed.closest("[class*='composer-surface']");
     if (!box) return null;
     const area = topArea(box);
     if (area) {
@@ -382,6 +404,24 @@ const ZSProvider = (() => {
     let before = box.firstElementChild;
     if (before && before.id === "zs-bar") before = before.nextElementSibling;
     return { parent: box, before, inside: true };
+  }
+
+  // 2026-11 Codex composer: the rounded input card. The editor sits inside a
+  // <div ... data-composer-surface-variant="default" data-composer-layout=...>
+  // (ComposerLayoutRoot-<hash>) - a CSS-module React subtree we must not inject
+  // a foreign child into: hash classes churn every deploy and the 2026-09 grid
+  // rename already broke an in-flow child once (see the notes above barMount).
+  // So the bar ANCHORS instead: the core keeps #zs-bar in #zs-root, hugs this
+  // card's top edge at full width and reserves the strip with padding-top, so
+  // it reads as a header row INSIDE the card without ever entering the React
+  // tree. data-composer-surface-variant is semantic and confirmed in the live
+  // 2026-11 DOM; data-composer-dark alone is NOT a safe pick (its name says it
+  // may only be set in dark mode).
+  function barAnchor() {
+    const ed = getEditor();
+    if (!ed) return null;
+    const card = ed.closest("[data-composer-surface-variant]");
+    return card && card.isConnected ? card : null;
   }
 
   // ── Input lock ────────────────────────────────────────────────────────────
@@ -1007,14 +1047,14 @@ const ZSProvider = (() => {
       if (d) diag = d;
       // Version beacon: stamp the loaded build onto <html> so a reload can be
       // confirmed from the page (read document.documentElement.dataset.zsGptVer).
-      try { document.documentElement.setAttribute("data-zs-gpt-ver", "2026-08-13_cmtap+toolkey"); } catch {}
+      try { document.documentElement.setAttribute("data-zs-gpt-ver", "2026-11-21_codex-composer"); } catch {}
     },
     // turns
     allItems, isUserItem, isAssistantItem, itemText, classifyText,
     assistantCount, userCount, lastAssistant, lastAssistantId, itemKey, readAssistant,
     streamLen, snapshot,
     // composer / state
-    getEditor, editorText, chatIsEmpty, isFreshChat, composerFrame, barMount,
+    getEditor, editorText, chatIsEmpty, isFreshChat, composerFrame, barMount, barAnchor,
     // Cover the scrolling text band, and lift the core's 200px clamp past that
     // band's own ~245px ceiling so a full composer is covered edge to edge.
     coverTarget,
