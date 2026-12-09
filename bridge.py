@@ -79,6 +79,67 @@ PORT = int(os.environ.get("ZS_BRIDGE_PORT", "17613"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 
+# ── WebSocket origin validation ──────────────────────────────────────────
+# Browsers do not apply the same-origin policy to WebSockets, and they treat
+# ws://127.0.0.1 as a trustworthy origin - so without this check ANY page open
+# in the user's browser can connect to the bridge. That matters because the
+# bridge executes what it is told: "add_server" persists a command to
+# config.json and then restarts into it (local code execution), and "call_tool"
+# drives Roblox Studio. A page only has to open ws://127.0.0.1:17613.
+#
+# A page cannot hide its Origin header, so an allowlist is enough to keep other
+# sites out. Requests with no Origin at all are not from a page (CLI clients,
+# local scripts, tests) and are allowed: a local process that can open this
+# socket could run the same command directly.
+ALLOWED_ORIGINS = frozenset({
+    "https://chat.deepseek.com", "https://deepseek.com",
+    "https://chatgpt.com", "https://chat.openai.com",
+    "https://gemini.google.com",
+    "https://www.kimi.ai", "https://kimi.ai",
+    "https://chat.z.ai",
+    "https://chat.qwen.ai",
+    "https://arena.ai", "https://www.arena.ai", "https://lmarena.ai", "https://beta.lmarena.ai",
+    "https://www.meta.ai", "https://meta.ai",
+})
+
+
+def _request_headers(ws):
+    """Headers object for both websockets APIs (new asyncio + legacy)."""
+    for attr in ("request_headers", "request"):
+        obj = getattr(ws, attr, None)
+        if obj is None:
+            continue
+        headers = getattr(obj, "headers", obj)
+        if headers is not None:
+            return headers
+    return {}
+
+
+def origin_allowed(ws, allowed=ALLOWED_ORIGINS):
+    """False when a browser page from an origin we do not serve connects.
+
+    The extension's own socket carries ``Origin: chrome-extension://<id>`` (a
+    content script's WebSocket inherits the extension origin, not the page's),
+    so extension origins are accepted as a class. A web page cannot forge that
+    header, which is what keeps drive-by pages out; the residual exposure is
+    another installed extension, which already has extension-level privileges.
+    Set ZS_ALLOWED_ORIGINS to a comma-separated list to pin exact origins.
+    """
+    headers = _request_headers(ws)
+    try:
+        origin = headers.get("Origin") or headers.get("origin")
+    except Exception:
+        origin = None
+    if not origin:
+        return True                                   # not a browser page
+    origin = origin.strip().rstrip("/")
+    extra = os.environ.get("ZS_ALLOWED_ORIGINS", "")
+    if extra:
+        allowed = frozenset(o.strip().rstrip("/") for o in extra.split(",") if o.strip())
+    if origin.startswith("chrome-extension://"):
+        return True
+    return origin in allowed
+
 # The primary server. It is always present, added by the installer, and can
 # never be edited/removed through the extension (it is what ZeroScript is FOR).
 PRIMARY_SERVER_ID = "roblox"
@@ -1340,6 +1401,13 @@ async def broadcast_status():
 
 async def handler(ws):
     peer = getattr(ws, "remote_address", ("?",))[0]
+    if not origin_allowed(ws):
+        log(f"rejected connection from origin {_request_headers(ws).get('Origin')!r} ({peer})", "rd")
+        try:
+            await ws.close(code=1008, reason="origin not allowed")
+        except Exception:
+            pass
+        return
     clients.add(ws)
     log(f"extension connected  ({peer})  [{len(clients)} client(s)]", "gr")
     try:
