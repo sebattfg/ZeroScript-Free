@@ -55,7 +55,7 @@ const ZS = (() => {
   // 12 phrases for the 12 canonical action verbs (complete / decode / dispatch
   // / execute / finish / handle / interpret / parse / process / run / send /
   // validate) + 1 catch-all for the long-form openers. The full original
-  // list is preserved in /failure_leads.json at the project root for reference
+  // list is preserved in Extension/core/failure_leads.json for reference
   // and for future regeneration (the reducer script lives in
   // /scripts/reduce_failure_leads.py).
   //
