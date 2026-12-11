@@ -19,6 +19,7 @@
 #     Nothing ever hangs the agentic loop silently.
 # ──────────────────────────────────────────────────────────────────────────
 import asyncio
+import hmac
 import json
 import os
 import queue
@@ -78,6 +79,92 @@ BRIDGE_VERSION = "1.5.5"
 PORT = int(os.environ.get("ZS_BRIDGE_PORT", "17613"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
+
+# ── Command gate: which connections may change anything ──────────────────
+# Browsers do not apply the same-origin policy to WebSockets, and they treat
+# ws://127.0.0.1 as trustworthy, so ANY page open in the user's browser can
+# open this socket. That matters because the bridge executes what it is told:
+# "add_server" persists a command to config.json and then restarts into it
+# (local code execution), and "call_tool" drives Roblox Studio. No page needs
+# a browser exploit for that - one `new WebSocket("ws://127.0.0.1:17613")` is
+# enough (issue #61).
+#
+# So authority is decided by connection class, not by which site it is:
+#   page origin (http/https)          -> read-only, no exceptions
+#   chrome-extension:// or no Origin  -> may mutate (the extension, or a local
+#                                        process that could run the same
+#                                        command itself), and must also present
+#                                        ZS_BRIDGE_TOKEN when the user set one
+# The extension is the only shipped client that mutates, and it is identified
+# by a header no web page can forge.
+MUTATING_TYPES = frozenset({"add_server", "remove_server", "restart_mcp", "call_tool"})
+
+
+def _request_headers(ws):
+    """Headers object for both websockets APIs (new asyncio + legacy)."""
+    for attr in ("request_headers", "request"):
+        obj = getattr(ws, attr, None)
+        if obj is None:
+            continue
+        headers = getattr(obj, "headers", obj)
+        if headers is not None:
+            return headers
+    return {}
+
+
+def _ws_origin(ws):
+    """The Origin header of this connection, or None when there isn't one."""
+    headers = _request_headers(ws)
+    try:
+        origin = headers.get("Origin") or headers.get("origin")
+    except Exception:
+        origin = None
+    return (origin or "").strip().rstrip("/") or None
+
+
+def origin_is_page(ws):
+    """True for a web page (http/https), False for the extension or a local client."""
+    origin = _ws_origin(ws)
+    if not origin:
+        return False
+    return origin.split("//", 1)[0].lower() in ("http:", "https:")
+
+
+def bridge_token():
+    """Shared secret, if one is configured (env wins over config.json)."""
+    tok = os.environ.get("ZS_BRIDGE_TOKEN", "")
+    if tok:
+        return tok
+    try:
+        cfg = _read_config()
+    except Exception:
+        return ""
+    tok = cfg.get("bridge_token") or cfg.get("bridgeToken") or ""
+    return tok if isinstance(tok, str) else ""
+
+
+def _token_ok(msg):
+    want = bridge_token()
+    if not want:
+        return False                       # nothing configured: no token path
+    got = msg.get("token")
+    if not isinstance(got, str) or not got:
+        return False
+    return hmac.compare_digest(got, want)
+
+
+def may_mutate(ws, msg):
+    """Whether this connection may run a mutating command.
+
+    A page origin never may, not even with a valid token: the mutating half of
+    this protocol exists for the extension, which is a packaged local client.
+    With no token configured, extension/local clients behave exactly as before.
+    """
+    if origin_is_page(ws):
+        return False
+    if bridge_token():
+        return _token_ok(msg)
+    return True
 
 # The primary server. It is always present, added by the installer, and can
 # never be edited/removed through the extension (it is what ZeroScript is FOR).
@@ -662,18 +749,48 @@ def _write_config(cfg):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     os.replace(tmp, CONFIG_PATH)
+    try:
+        os.chmod(CONFIG_PATH, 0o600)   # it holds commands and env: owner-only
+    except OSError:
+        pass                           # Windows / exotic FS: best effort
+
+
+def _plain(value):
+    """True for a string with no control characters.
+
+    A command, argument, env entry or server id never legitimately contains a
+    control character - that is only how a value smuggles extra lines into the
+    log or into config.json.
+    """
+    return isinstance(value, str) and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
 
 
 def config_add_server(server_id, command, args=None, env=None):
     """Add/replace an addon server in config.json. Refuses to touch the primary
-    (roblox) server. Returns (ok, error)."""
-    sid = (server_id or "").strip()
-    if not sid:
+    (roblox) server. Returns (ok, error).
+
+    Validated here, not at the socket, because every field ends up in a command
+    that this process spawns on the next restart: a future caller (or a future
+    message type) gets the same rules for free.
+    """
+    if not _plain(server_id) or not server_id.strip():
         return False, "server id is required"
+    sid = server_id.strip()
+    if len(sid) > 64 or sid.startswith(".") or any(c in sid for c in '\\/:*?"<>|'):
+        return False, "server id must be a short plain name (no / \\ : * ? \" < > | .)"
     if sid == PRIMARY_SERVER_ID:
         return False, f"'{PRIMARY_SERVER_ID}' is the primary server and cannot be edited"
-    if not (command or "").strip():
+    if not isinstance(command, str) or not command.strip():
         return False, "a command is required"
+    if not _plain(command):
+        return False, "command contains control characters"
+    if args is None:
+        args = []
+    if not isinstance(args, list) or not all(_plain(a) for a in args):
+        return False, "args must be a list of plain strings"
+    if env is not None and (not isinstance(env, dict)
+                            or not all(_plain(k) and _plain(v) for k, v in env.items())):
+        return False, "env must be a flat object of plain strings"
     cfg = _read_config()
     spec = {"command": command.strip(), "args": list(args or [])}
     if env:
@@ -688,7 +805,9 @@ def config_add_server(server_id, command, args=None, env=None):
 
 def config_remove_server(server_id):
     """Remove an addon server from config.json. Refuses the primary server."""
-    sid = (server_id or "").strip()
+    if not _plain(server_id) or not server_id.strip():
+        return False, "server id is required"
+    sid = server_id.strip()
     if sid == PRIMARY_SERVER_ID:
         return False, f"'{PRIMARY_SERVER_ID}' is the primary server and cannot be removed"
     cfg = _read_config()
@@ -1341,7 +1460,8 @@ async def broadcast_status():
 async def handler(ws):
     peer = getattr(ws, "remote_address", ("?",))[0]
     clients.add(ws)
-    log(f"extension connected  ({peer})  [{len(clients)} client(s)]", "gr")
+    class_note = "read-only" if origin_is_page(ws) else "full"
+    log(f"extension connected  ({peer})  [{len(clients)} client(s), {class_note}]", "gr")
     try:
         _st = await asyncio.to_thread(probe_studio)
         await ws.send(json.dumps({
@@ -1360,6 +1480,18 @@ async def handler(ws):
                 continue
             mtype = msg.get("type")
             rid = msg.get("id")
+
+            # Mutating commands come from the extension (or a local client with
+            # the token). A page-origin socket never gets them, whatever it
+            # asks for - that is the local-code-execution path of issue #61.
+            if mtype in MUTATING_TYPES and not may_mutate(ws, msg):
+                log(f"blocked '{mtype}' from page origin {_ws_origin(ws)!r} ({peer})", "rd")
+                await ws.send(json.dumps({
+                    "type": "error", "id": rid,
+                    "error": f"'{mtype}' is reserved for the ZeroScript extension "
+                             f"(page clients are read-only)",
+                }))
+                continue
 
             if mtype == "ping":
                 await ws.send(json.dumps({"type": "pong", "id": rid}))
@@ -2023,6 +2155,11 @@ async def main():
 
     async with server_ctx:
         log(f"listening on ws://{HOST}:{PORT}  - load the extension and open a supported AI chat", "cy")
+        if bridge_token():
+            log("bridge token required for add/remove/restart/call_tool", "cy")
+        else:
+            log("note: no bridge token set - web pages are read-only, but any local "
+                "process can still add servers. Set ZS_BRIDGE_TOKEN to require one.", "yl")
         asyncio.create_task(_supervised("server_watch", server_watch))
         asyncio.create_task(_boot_and_diagnose())
         asyncio.create_task(_early_studio_guidance())
