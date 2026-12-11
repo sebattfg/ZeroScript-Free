@@ -2,6 +2,10 @@
 bridge_token.txt
 Client/bridge_token.txt
 
+# Trusted browser-extension ids (per-install, never commit)
+bridge_extension_ids.txt
+Client/bridge_extension_ids.txt
+
 # Local-only folders
 Compressed/
 Deprecated/

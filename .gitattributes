@@ -3,3 +3,15 @@
 # Windows (autocrlf), so pin these explicitly.
 *.command text eol=lf
 *.sh       text eol=lf
+
+# Windows batch launchers are the OPPOSITE: cmd.exe misparses LF-only .bat
+# files (goto/call :label can miss labels at file offsets -> "The system
+# cannot find the batch label" and other nondeterministic breakage that
+# differs run to run). A release archive built from a non-Windows checkout
+# shipped LF start.bat files and users saw exactly that. Pin CRLF on every
+# platform so checkouts AND git-archive/CI-built zips always carry CRLF.
+*.bat text eol=crlf
+
+# Windows shortcut: pure binary (contains UTF-16 strings with CRLF bytes
+# inside) - never let git normalize or diff it as text.
+*.lnk binary
