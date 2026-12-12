@@ -10,7 +10,7 @@
 // This file must NEVER touch the host site's DOM directly - everything
 // site-specific goes through P (the provider). Our OWN UI (panel, chips,
 // banners…) is plain DOM we create ourselves and is allowed here.
-
+// i there not translate, sorry
 // ════════════════════════════════════════════════════════════════════════
 // HUMAN PACING ENGINE v1.6.0 (Anti-Bot Protection)
 // Диапазон: 3.12634с — 10.723489с (случайное значение при каждом вызове)
