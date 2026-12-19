@@ -1,0 +1,46 @@
+
+-- BLOX FRUITS UTILITY HUB
+-- Safe Roblox Studio GUI template
+
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BloxFruitUtilityHub"
+gui.ResetOnSpawn = false
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(330, 390)
+frame.Position = UDim2.new(0.5, -165, 0.5, -195)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
+frame.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 45)
+title.Text = "BLOX FRUITS HUB"
+title.TextColor3 = Color3.new(1, 1, 1)
+title.BackgroundColor3 = Color3.fromRGB(90, 65, 180)
+title.Parent = frame
+
+local features = {
+    "Fruit Finder",
+    "Fruit ESP",
+    "Auto Quest",
+    "Stats Manager",
+    "Raid Helper",
+    "Boss Finder",
+    "Inventory",
+    "Event Tracker"
+}
+
+for i, name in ipairs(features) do
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(0.9, 0, 0, 32)
+    button.Position = UDim2.new(0.05, 0, 0, 50 + i * 38)
+    button.Text = name
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.BackgroundColor3 = Color3.fromRGB(55, 55, 75)
+    button.Parent = frame
+end
+
+gui.Parent = player:WaitForChild("PlayerGui")
