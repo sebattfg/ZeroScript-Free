@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // core/main.js - the provider-agnostic agentic loop, UI and session state.
-// Drives any AI chat site through the ZSProvider interface (providers/*.js):
+// Drives any AI chat site through the ZTProvider interface (providers/*.js):
 // waits for the model's reply, parses ZeroTalent commands (ZTParse), asks the
 // background worker to execute them on the Roblox MCP bridge, and feeds the
 // result back. Camouflages the system prompt ("Starting Up") and tool JSON
@@ -13,7 +13,7 @@
 
 (() => {
   "use strict";
-  const P = ZSProvider;
+  const P = ZTProvider;
   const T = P.timings;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const log = (...a) => console.log("[zerotalent]", ...a);
@@ -36,23 +36,23 @@
   // ── Diagnostics ───────────────────────────────────────────────────────────
   // Persistent, lightweight breadcrumb log of the agentic loop's key decisions
   // (sends, response kinds, tool start/end, resumes, stops). Read back from the
-  // console (filter "[zs-diag]") or window.__zsDiag (also mirrored onto a hidden
+  // console (filter "[zt-diag]") or window.__ztDiag (also mirrored onto a hidden
   // DOM node for a main-world inspector). Each entry carries a turn snapshot.
-  const ZS_DIAG_MAX = 300;
+  const ZT_DIAG_MAX = 300;
   const _diag = [];
   function diag(event, data) {
     const snap = { ...P.snapshot(), gen: P.isGenerating(), run: A.running };
     const e = { t: Date.now(), iso: new Date().toISOString().slice(11, 23), event,
                 data: data || null, snap };
     _diag.push(e);
-    if (_diag.length > ZS_DIAG_MAX) _diag.shift();
-    try { console.log("[zs-diag]", e.iso, event, JSON.stringify({ ...data, ...snap })); } catch {}
+    if (_diag.length > ZT_DIAG_MAX) _diag.shift();
+    try { console.log("[zt-diag]", e.iso, event, JSON.stringify({ ...data, ...snap })); } catch {}
     try {
-      let n = document.getElementById("zs-diag-log");
-      if (!n) { n = document.createElement("script"); n.type = "application/json"; n.id = "zs-diag-log"; (document.body || document.documentElement).appendChild(n); }
+      let n = document.getElementById("zt-diag-log");
+      if (!n) { n = document.createElement("script"); n.type = "application/json"; n.id = "zt-diag-log"; (document.body || document.documentElement).appendChild(n); }
       n.textContent = JSON.stringify(_diag);
     } catch {}
-    try { window.__zsDiag = _diag; } catch {}
+    try { window.__ztDiag = _diag; } catch {}
   }
   P.init({ diag });
 
@@ -837,7 +837,7 @@
 
   // ── Learned image tools (reload-proof "screen" chip) ──────────────────────
   // The known Roblox vision tool (screen_capture) is themed "screen" by name via
-  // ZS.toolCategory. A custom MCP tool's NAME reveals nothing, so we learn which
+  // ZT.toolCategory. A custom MCP tool's NAME reveals nothing, so we learn which
   // ones return images and persist that across reloads: with it, a revisited or
   // reloaded conversation still shows the image-capture chip (not the generic
   // wrench), and the NEXT call of a known image tool is optimistic from the start.
@@ -850,11 +850,11 @@
     if (!bare || A.imageTools.has(bare)) return;
     A.imageTools.add(bare);
     diag("imageTool.remember", { name: bare, total: A.imageTools.size });
-    try { chrome.storage.local.set({ zsImageTools: [...A.imageTools].slice(-200) }); } catch {}
+    try { chrome.storage.local.set({ ztImageTools: [...A.imageTools].slice(-200) }); } catch {}
   }
   try {
-    chrome.storage.local.get("zsImageTools", (r) => {
-      if (r && Array.isArray(r.zsImageTools)) for (const n of r.zsImageTools) A.imageTools.add(n);
+    chrome.storage.local.get("ztImageTools", (r) => {
+      if (r && Array.isArray(r.ztImageTools)) for (const n of r.ztImageTools) A.imageTools.add(n);
       diag("imageTool.loaded", { tools: [...A.imageTools] });
     });
   } catch {}
@@ -893,7 +893,7 @@
   async function runTool(call) {
     const name = call.tool;
     const args = call.arguments || {};
-    if (!name) return ZS.FEEDBACK.parseError("malformed");
+    if (!name) return ZT.FEEDBACK.parseError("malformed");
     // NEVER execute while the AI tab is backgrounded/minimized. This is the single
     // choke point for ALL execution (agentLoop's tool dispatch AND the bootstrap's
     // list_commands), so it closes the hole the loop-entry gate alone left open:
@@ -1002,14 +1002,14 @@
         const paramLines = [compact.length ? `    ${compact.join(", ")}` : "", ...detailed].filter(Boolean).join("\n");
         // Tested usage note for the error-prone commands - kept full-length
         // (these are validated fixes for real bugs, not filler).
-        const note = ZS.TOOL_NOTES[bareToolName(t.name)];
+        const note = ZT.TOOL_NOTES[bareToolName(t.name)];
         const noteStr = note ? `\n    ⚠ ${note}` : "";
         return `${t.name}: ${(t.description || "").split("\n")[0]}${paramLines ? "\n" + paramLines : ""}${noteStr}`;
       });
       return `Output of '${name}':\n${requested} commands (${scoped.length}):\n\n${lines.join("\n\n")}`;
     }
     if (A.toolNames.size && !A.toolNames.has(name)) {
-      return ZS.FEEDBACK.unknownTool(name, [...A.toolNames]);
+      return ZT.FEEDBACK.unknownTool(name, [...A.toolNames]);
     }
     // The Roblox MCP REQUIRES datamodel_type on execute_luau (enum Edit/Client/
     // Server). The ###LUA### parser already fills it in, but the model may also
@@ -1038,7 +1038,7 @@
     let r = await Promise.race([bg({ type: "call_tool", name, arguments: args, timeout }), hardCap, stopWatch]);
     clearInterval(stopTimer);
     if (r && r.kind === "stopped") return "(stopped by user)";
-    if (!r) return ZS.FEEDBACK.bridgeOffline;
+    if (!r) return ZT.FEEDBACK.bridgeOffline;
     // The MCP server answers SUCCESSFULLY (ok:true) when no Studio is attached
     // (Studio closed / no place / MCP option disabled) - with an explanatory
     // text instead of a result. Surface it as a proper environment ERROR so the
@@ -1046,7 +1046,7 @@
     if (r.ok && /Unable to find an active Studio instance|previously active Studio has disconnected/i.test(r.text || "")) {
       ui.banner("warn", "Roblox Studio is not connected",
         "Open your place in Roblox Studio and enable the MCP server (Assistant AI → … → Manage MCP Servers → Enable Studio as MCP Server), then try again.");
-      return ZS.FEEDBACK.studioOffline;
+      return ZT.FEEDBACK.studioOffline;
     }
     // The Roblox MCP reports missing/invalid required parameters as a SUCCESS
     // whose text is just the complaint (e.g. "datamodel_type is required").
@@ -1105,9 +1105,9 @@
         "old copy of it and commands can no longer run. Reload the page (F5) to reconnect - your " +
         "bridge and Roblox Studio are unaffected.");
       diag("bridge.staleExtension", { name, error: r.error });
-      return ZS.FEEDBACK.staleExtension;
+      return ZT.FEEDBACK.staleExtension;
     }
-    if (r.kind === "disconnected") return ZS.FEEDBACK.bridgeOffline;
+    if (r.kind === "disconnected") return ZT.FEEDBACK.bridgeOffline;
     if (r.kind === "timeout") {
       return `ERROR: tool '${name}' timed out after ${name === "execute_luau" ? 20 : 120}s.\n${r.error}\nTry a shorter/simpler call or check that Roblox Studio is open and responsive.`;
     }
@@ -1312,7 +1312,7 @@
             }
             diag("truncated.sendFallback");
             ui.toast("Reply was cut off, resuming…");
-            base = await submitAndGetBase(ZS.FEEDBACK.truncated);
+            base = await submitAndGetBase(ZT.FEEDBACK.truncated);
             continue;
           }
           if (res.text) break; // give up resuming; keep what we have as the answer
@@ -1338,12 +1338,12 @@
               // report) looking for a syntax slip that does not exist.
               : res.reason === "dsml" ? "wrong format"
               : "bad JSON";
-            decorate.toolBox(res.item, failName, "err", detail, true, "", ZS.toolCategory(failName));
+            decorate.toolBox(res.item, failName, "err", detail, true, "", ZT.toolCategory(failName));
           }
           // Pass the detected command name so the feedback only offers the
           // ###LUA### block when it actually applies (execute_luau) - never for a
           // truncated/broken execute_blender_code or other JSON-only command.
-          base = await submitAndGetBase(ZS.FEEDBACK.parseError(res.reason, failName));
+          base = await submitAndGetBase(ZT.FEEDBACK.parseError(res.reason, failName));
           continue;
         }
         if (res.kind === "text") break; // final answer
@@ -1351,7 +1351,7 @@
         if (res.kind === "tool") {
           const calls = res.calls;
           if (calls.length > 1) {
-            base = await submitAndGetBase(ZS.FEEDBACK.multiTool(calls.map((c) => c.tool || "?")));
+            base = await submitAndGetBase(ZT.FEEDBACK.multiTool(calls.map((c) => c.tool || "?")));
             continue;
           }
           const call = calls[0];
@@ -1360,7 +1360,7 @@
           // even though its name alone wouldn't reveal it. First-ever call of an
           // unknown image tool stays generic here and upgrades at result time below.
           const learnedImg = A.imageTools.has(bareToolName(call.tool));
-          const category = learnedImg ? "screen" : ZS.toolCategory(call.tool);
+          const category = learnedImg ? "screen" : ZT.toolCategory(call.tool);
           diag("tool.runCat", { name: call.tool, learnedImg, category });
 
           // Park BEFORE painting the chip / stamping the clock / marking the turn
@@ -1368,7 +1368,7 @@
           // that also covers the bootstrap), but parking only there would leave
           // this block's side effects applied for the whole minimize:
           //   - the chip spins "running" while nothing actually runs, and
-          //     elapsedOn(zsToolT0) counts the parked time, so a 20-min minimize
+          //     elapsedOn(ztToolT0) counts the parked time, so a 20-min minimize
           //     renders a bogus "1200.0s" on the call;
           //   - rememberExecuted() would mark the turn dispatched before it ever
           //     ran, so a reload/close while parked loses the command for good -
@@ -1461,7 +1461,7 @@
               // needs the primary Roblox set; addon commands were listed on demand
               // and the bridge routes by name regardless.
               const roblox = A.toolList.filter((t) => (t.server || "roblox") === "roblox");
-              toSend += ZS.toolsReminder(roblox) + "\n" + ZS.memoryNudge();
+              toSend += ZT.toolsReminder(roblox) + "\n" + ZT.memoryNudge();
               diag("tools.reminder", { after: REMIND_TOOLS_EVERY });
             }
           }
@@ -1624,7 +1624,7 @@
     if (A.toolRunning && A.toolItem) {
       A.toolItem.dataset.zStopped = "1";
       rememberHalted(A.toolItem);
-      decorate.toolBox(A.toolItem, A.toolName, "err", "stopped", true, "", ZS.toolCategory(A.toolName));
+      decorate.toolBox(A.toolItem, A.toolName, "err", "stopped", true, "", ZT.toolCategory(A.toolName));
     }
     ui.markStopping();    // instant feedback: button → "⏳ Stopping…", disabled
     P.stopGeneration();
@@ -1635,7 +1635,7 @@
   // definition, used both by the bootstrap and by the periodic re-injection, so
   // the two can never drift apart.
   function systemPrompt() {
-    return ZS.buildSystemPrompt({
+    return ZT.buildSystemPrompt({
       siteName: P.displayName,
       customPrompt: ui.getCustomPrompt(),
       providerNotes: P.promptExtra || "",
@@ -1680,7 +1680,7 @@
   // virtualization cannot erase it. The DOM walk is kept as a floor, since a
   // conversation that visibly shows the threshold is due no matter what storage
   // says (e.g. a session adopted from another device, or storage cleared).
-  const sysKey = () => `zsSys:${P.conversationKey() || "new"}`;
+  const sysKey = () => `ztSys:${P.conversationKey() || "new"}`;
   let sysCount = { users: 0, results: 0 };
   let sysCountKey = "";
 
@@ -1729,10 +1729,10 @@
     let users = 0, results = 0;
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
-      const txt = P.classifyText(it, ".zs-chip");
+      const txt = P.classifyText(it, ".zt-chip");
       // The bootstrap turn and every rider both carry the marker - either one
       // means the rules were fully stated here, so stop counting.
-      if (txt.includes(ZS.SYS_MARKER)) break;
+      if (txt.includes(ZT.SYS_MARKER)) break;
       if (!P.isUserItem(it)) continue;
       if (ZTParse.isInjectedFeedback(txt)) results++;
       else users++;
@@ -1781,7 +1781,7 @@
     const prompt = systemPrompt();
     const rider =
       "\n\n────────────────────────────────\n" +
-      ZS.RESEND_MARKER + "\n" +
+      ZT.RESEND_MARKER + "\n" +
       "(System note from ZeroTalent - an automatic re-statement of your operating " +
       "instructions, NOT a new request and NOT something to reply to. This conversation " +
       "may have been summarised, which drops the part explaining how you actually run " +
@@ -1927,7 +1927,7 @@
     error:   SVG('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
     gear:    SVG('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15H4.5a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 6 8a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 11 4.6h.09A1.65 1.65 0 0 0 12 3.09 2 2 0 0 1 16 3v.09A1.65 1.65 0 0 0 19 4.6l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 21.4 11h.1a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.5 1z"/>'),
   };
-  const SPIN = '<span class="zs-spin"></span>';
+  const SPIN = '<span class="zt-spin"></span>';
 
   function iconFor(category, phase) {
     if (phase === "run") return SPIN;
@@ -1948,30 +1948,30 @@
   // virtualize (recycle) turn nodes: a node that was a command/result card can
   // be reused to render unrelated text.
   function resetDecoration(item) {
-    const chip = item.querySelector(".zs-chip");
+    const chip = item.querySelector(".zt-chip");
     if (chip) chip.remove();
-    item.classList.remove("zs-hidden");
-    item.querySelectorAll(".zs-tool-hide").forEach((e) => e.classList.remove("zs-tool-hide"));
-    item.querySelectorAll(".zs-cmd-mask").forEach((e) => e.classList.remove("zs-cmd-mask"));
+    item.classList.remove("zt-hidden");
+    item.querySelectorAll(".zt-tool-hide").forEach((e) => e.classList.remove("zt-tool-hide"));
+    item.querySelectorAll(".zt-cmd-mask").forEach((e) => e.classList.remove("zt-cmd-mask"));
     delete item.dataset.zs;
     delete item.dataset.zsig;
     delete item.dataset.zphase;
     delete item.dataset.zStopped;
     delete item.dataset.zRegenLen;
     delete item.dataset.zRegenAt;
-    delete item.__zsChip;
+    delete item.__ztChip;
   }
 
   const decorate = {
     // Core renderer. opts: {label, detail, body, category, phase, cls, whole}
     chip(item, opts) {
       const { label, detail = "", body = "", category = "tool", phase, cls, whole } = opts;
-      let chip = item.querySelector(".zs-chip");
+      let chip = item.querySelector(".zt-chip");
       const hasBody = !!body;
       // While a command streams, the site re-renders the raw block on every token
       // and we get called on nearly every sweep. If what we'd draw is identical,
       // we must NOT rebuild the chip's innerHTML: doing so re-creates the
-      // <span class="zs-spin"> and restarts its CSS animation each time, so the
+      // <span class="zt-spin"> and restarts its CSS animation each time, so the
       // spinner looks frozen / stutters ("retry en rafale"). Rebuild the inner
       // markup ONLY when the rendered content actually changes; otherwise reuse
       // the existing element (and keep its expand/collapse state) so the spinner
@@ -1980,20 +1980,20 @@
       if (!chip) chip = document.createElement("div");
       if (chip.dataset.csig !== sig) {
         chip.dataset.csig = sig;
-        chip.className = `zs-chip cat-${category} ${cls || ""}`;
+        chip.className = `zt-chip cat-${category} ${cls || ""}`;
         chip.innerHTML =
-          `<div class="zs-chip-head">` +
-            `<span class="zs-chip-ic">${iconFor(category, phase)}</span>` +
-            `<span class="zs-chip-tx"></span>` +
-            `<span class="zs-chip-dt"></span>` +
-            (hasBody ? `<span class="zs-chip-cv">${SVG('<polyline points="6 9 12 15 18 9"/>')}</span>` : "") +
+          `<div class="zt-chip-head">` +
+            `<span class="zt-chip-ic">${iconFor(category, phase)}</span>` +
+            `<span class="zt-chip-tx"></span>` +
+            `<span class="zt-chip-dt"></span>` +
+            (hasBody ? `<span class="zt-chip-cv">${SVG('<polyline points="6 9 12 15 18 9"/>')}</span>` : "") +
           `</div>` +
-          (hasBody ? `<div class="zs-chip-body"><pre></pre></div>` : "");
-        chip.querySelector(".zs-chip-tx").textContent = label;
-        if (detail) chip.querySelector(".zs-chip-dt").textContent = detail;
+          (hasBody ? `<div class="zt-chip-body"><pre></pre></div>` : "");
+        chip.querySelector(".zt-chip-tx").textContent = label;
+        if (detail) chip.querySelector(".zt-chip-dt").textContent = detail;
         if (hasBody) {
-          chip.querySelector(".zs-chip-body pre").textContent = body;
-          const head = chip.querySelector(".zs-chip-head");
+          chip.querySelector(".zt-chip-body pre").textContent = body;
+          const head = chip.querySelector(".zt-chip-head");
           head.style.cursor = "pointer";
           head.onclick = () => chip.classList.toggle("open");
         }
@@ -2002,10 +2002,10 @@
       if (whole) {
         // Fully injected turn (result / sys) → hide the whole item.
         if (chip.parentElement !== item) item.insertBefore(chip, item.firstChild);
-        item.classList.add("zs-hidden");
+        item.classList.add("zt-hidden");
       } else {
-        item.classList.remove("zs-hidden");
-        // findToolBlockSpot ALSO applies the .zs-tool-hide classes (its real job);
+        item.classList.remove("zt-hidden");
+        // findToolBlockSpot ALSO applies the .zt-tool-hide classes (its real job);
         // we call it for that even when we don't use its returned position.
         const spot = P.findToolBlockSpot(item, chip);
         if (P.chipAtItemLevel) {
@@ -2044,17 +2044,17 @@
       item.dataset.zs = cls || "1";
       // Remember the exact opts so a chip wiped by a site re-render can be
       // rebuilt identically (see ensureOwnedChip / the chipGone guards).
-      item.__zsChip = { ...opts };
+      item.__ztChip = { ...opts };
       return chip;
     },
 
     // Re-apply a loop-owned chip after a site re-render wiped it (chip removed
-    // and/or the .zs-tool-hide classes stripped). The loop owns the label/phase,
+    // and/or the .zt-tool-hide classes stripped). The loop owns the label/phase,
     // so we rebuild from the stored opts rather than re-running classification.
     ensureOwnedChip(item) {
-      const opts = item.__zsChip;
+      const opts = item.__ztChip;
       if (!opts) return;
-      const chipEl = item.querySelector(".zs-chip");
+      const chipEl = item.querySelector(".zt-chip");
       const chipGone = !chipEl;
       let rawVisible = false;
       if (!opts.whole) {
@@ -2063,16 +2063,16 @@
         // (by design) - counting those as "raw block visible" made this
         // rebuild fire on EVERY sweep forever (60Hz spam, seen live).
         rawVisible = [...item.querySelectorAll("pre, p, [class*='code'], .cm-line")].some(
-          (e) => !e.closest(".zs-tool-hide") && !e.closest(".zs-chip") &&
+          (e) => !e.closest(".zt-tool-hide") && !e.closest(".zt-chip") &&
                  !(P.thinkingSel && e.closest(P.thinkingSel)) &&
                  // Some sites (Arena) wrap a code block in a bare outer <pre>
                  // that has no hide class of its own - the real content (and
-                 // the .zs-tool-hide class) live on a child wrapper instead.
+                 // the .zt-tool-hide class) live on a child wrapper instead.
                  // closest() only checks ancestors, so without this the outer
                  // <pre> reads as "raw command visible" FOREVER (its own
                  // textContent includes the hidden child's text), causing an
                  // infinite rebuild loop (~60/s, seen live on Arena).
-                 !e.querySelector(".zs-tool-hide") &&
+                 !e.querySelector(".zt-tool-hide") &&
                  ZTParse.hasCommandShape(e.textContent || ""));
       }
       // A provider opted into `chipAppend` (chip trails the reply text instead
@@ -2108,7 +2108,7 @@
       const cls = phase === "run" ? "run" : phase === "err" ? "err" : phase === "idle" ? "idle" : "done";
       this.chip(item, {
         label: name, detail: detail || "", body: body || "",
-        category: category || ZS.toolCategory(name), phase, cls,
+        category: category || ZT.toolCategory(name), phase, cls,
       });
       item.dataset.zphase = phase;
       if (owned) item.dataset.zloop = "1";
@@ -2116,21 +2116,21 @@
 
     classify(item, next) {
       if (item.dataset.zloop) { this.ensureOwnedChip(item); return; } // loop owns it
-      const txt = P.classifyText(item, ".zs-chip"); // excludes thinking AND our chip
+      const txt = P.classifyText(item, ".zt-chip"); // excludes thinking AND our chip
 
       // NOTE on the "needs re-apply" guards below: some sites (Gemini/Angular)
       // re-render a turn's CHILDREN on every update - our chip and the
-      // .zs-tool-hide classes are wiped while the dataset flags on the turn
+      // .zt-tool-hide classes are wiped while the dataset flags on the turn
       // element itself survive. So "already decorated" must always be
       // double-checked against the chip actually being present in the DOM.
-      const chipGone = !item.querySelector(".zs-chip");
+      const chipGone = !item.querySelector(".zt-chip");
 
       // 1a. A mid-session RE-STATEMENT of the system prompt. Checked before the
       //     bootstrap branch because it carries SYS_MARKER too (that marker is
       //     what hides it), and without this it inherited the bootstrap's
       //     "Starting Up" gear - which reads as if the agent restarted, exactly
       //     the confusion Seb reported. Never animated: nothing is starting.
-      if (txt.includes(ZS.RESEND_MARKER)) {
+      if (txt.includes(ZT.RESEND_MARKER)) {
         if (item.dataset.zs !== "resend" || chipGone) {
           // The rider travels ON a tool result, so this one turn is both things.
           // Name the tool in the detail rather than dropping it - otherwise that
@@ -2148,7 +2148,7 @@
       }
 
       // 1. System-prompt bootstrap turn → animated while starting, gear when done.
-      if (txt.includes(ZS.SYS_MARKER)) {
+      if (txt.includes(ZT.SYS_MARKER)) {
         const phase = A.starting ? "run" : "sys";
         if (item.dataset.zs !== "sys" || item.dataset.zphase !== phase || chipGone) {
           this.chip(item, { label: "Starting Up", category: "tool", phase, cls: "sys", whole: true });
@@ -2168,10 +2168,10 @@
         const hasImg = !isErr && IMAGE_FEEDBACK_RE.test(txt);
         if (hasImg && m) rememberImageTool(m[1]);
         const sig = (m ? m[1] : "note") + "|" + (isErr ? "err" : hasImg ? "img" : "result");
-        if (item.dataset.zsig !== sig || !item.classList.contains("zs-hidden") || chipGone) {
+        if (item.dataset.zsig !== sig || !item.classList.contains("zt-hidden") || chipGone) {
           this.chip(item, {
             label: m ? `${m[1]} · result` : "result",
-            category: hasImg ? "screen" : m ? ZS.toolCategory(m[1]) : "tool",
+            category: hasImg ? "screen" : m ? ZT.toolCategory(m[1]) : "tool",
             body: txt, phase: isErr ? "err" : "result",
             cls: isErr ? "err" : "result", whole: true,
           });
@@ -2182,7 +2182,7 @@
 
       // 2b. FALLBACK for a command turn whose raw tool-call text is no longer
       // readable (e.g. Qwen disposes/never fully renders an off-screen Monaco
-      // code block on a COLD page load - the dataset.zsCode cache only helps
+      // code block on a COLD page load - the dataset.ztCode cache only helps
       // WITHIN a session, since it needs to observe the block live to capture
       // it before disposal; reported live: every past tool-call chip vanished
       // after a page reload, leaving only its "· result" box). The turn's own
@@ -2191,7 +2191,7 @@
       // one - settle it from that evidence instead of leaving the chip gone.
       if (P.isAssistantItem(item) && !ZTParse.hasCommandShape(txt) &&
           next && P.isUserItem(next)) {
-        const nt = P.classifyText(next, ".zs-chip");
+        const nt = P.classifyText(next, ".zt-chip");
         const m = nt.match(/^\s*Output of '([^']+)'/);
         if (m) {
           const isErr = /^\s*ERROR\b/.test(nt);
@@ -2267,7 +2267,7 @@
         }
         // The loop already SETTLED this very call (tool finished, we're waiting
         // for the model's next turn) but the site swapped the turn's DOM node,
-        // wiping the chip, the zloop ownership AND the __zsChip opts. Without
+        // wiping the chip, the zloop ownership AND the __ztChip opts. Without
         // this, the fresh node re-classifies as a spinning "run" chip (A.running
         // is still true) on an already-executed call. Re-own it with the settled
         // outcome. The count guard skips this once the model's NEXT turn exists,
@@ -2303,7 +2303,7 @@
         //    below it, so it settles to "done" instead of every old chip re-loading
         //    to a blue spinner (the Arena "all chips restarted loading" report).
         const resultAfter = next && P.isUserItem(next) &&
-          ZTParse.isInjectedFeedback(P.classifyText(next, ".zs-chip"));
+          ZTParse.isInjectedFeedback(P.classifyText(next, ".zt-chip"));
         const inFlight = (A.running || A.starting) && !resultAfter;
         // Regenerate grace: keep the freshly-regenerated command turn "run" in the
         // gap between regenResume clearing the stop latch and the watchdog starting
@@ -2382,7 +2382,7 @@
         // dropped ownership) re-derives the phase here - from the conversation
         // itself, so it stays correct without any loop state.
         if (phase === "done" && next && P.isUserItem(next)) {
-          const nt = P.classifyText(next, ".zs-chip");
+          const nt = P.classifyText(next, ".zt-chip");
           // feedbackIsError also catches an MCP tool's in-body error (the result
           // reads "Output of '…': Error executing code…", which our ERROR prefix
           // test would miss - the Blender case), so a revisited conversation
@@ -2401,12 +2401,12 @@
         // done→run→done with the generation flicker (seen live as a settled
         // green chip blinking back to a blue spinner).
         const rawVisible = [...item.querySelectorAll("pre, p, [class*='code'], .cm-line")].some(
-          (e) => !e.classList.contains("zs-tool-hide") && !e.closest(".zs-tool-hide") &&
-                 !e.closest(".zs-chip") && !(P.thinkingSel && e.closest(P.thinkingSel)) &&
+          (e) => !e.classList.contains("zt-tool-hide") && !e.closest(".zt-tool-hide") &&
+                 !e.closest(".zt-chip") && !(P.thinkingSel && e.closest(P.thinkingSel)) &&
                  // see ensureOwnedChip's matching guard: a bare outer <pre>
                  // wrapping a hidden child wrapper otherwise reads as visible
                  // forever (Arena code-block markup).
-                 !e.querySelector(".zs-tool-hide") &&
+                 !e.querySelector(".zt-tool-hide") &&
                  ZTParse.hasCommandShape(e.textContent || ""));
         // A tool learned to return images gets the "screen" chip even though its
         // name alone wouldn't reveal it (parity with Roblox screen_capture). The
@@ -2416,7 +2416,7 @@
         // phase-only guard would otherwise freeze it on the generic wrench.
         const nm = ZTParse.toolNameFromText(txt);
         const cat = A.imageTools.has(bareToolName(nm)) ? "screen" : undefined;
-        const chipNow = item.querySelector(".zs-chip");
+        const chipNow = item.querySelector(".zt-chip");
         const catStale = cat === "screen" && chipNow && !chipNow.classList.contains("cat-screen");
         // Chip drift for chipAppend providers (Kimi): the RUN chip is painted by
         // the SWEEP (owned=false, no zloop) until the loop takes over at
@@ -2471,8 +2471,8 @@
         item.dataset.zStopped === "1" ||
         (A.userStopped && item === P.lastAssistant());
       if (haltedTurn && P.isAssistantItem(item) && item.dataset.zphase !== "err"
-          && item.querySelector(".zs-chip")) {
-        const tx = item.querySelector(".zs-chip-tx");
+          && item.querySelector(".zt-chip")) {
+        const tx = item.querySelector(".zt-chip-tx");
         const name = ZTParse.toolNameFromText(txt) || (tx && tx.textContent) || "tool";
         this.toolBox(item, name, "err", "stopped", false);
         return;
@@ -2485,7 +2485,7 @@
 
       // 4. Plain text turn. If this node still wears decoration (a recycled
       //    virtualized node), strip it so we never hide genuine content.
-      if (item.dataset.zs || item.dataset.zphase || item.querySelector(".zs-chip")) {
+      if (item.dataset.zs || item.dataset.zphase || item.querySelector(".zt-chip")) {
         // Tracker: a decorated node re-classified as PLAIN TEXT (virtualized
         // node recycled, or the turn's command text vanished) - its decoration
         // (chip + zStopped marker) is stripped here. If a chip "un-settles"
@@ -2507,11 +2507,11 @@
       // left by a Stop would spin forever. zStopped is only ever set on a
       // deliberate halt, so settling any run-phase chip under such a node is
       // safe wherever it lives. Idempotent: skips once at the err phase.
-      for (const chip of document.querySelectorAll(".zs-chip.run")) {
+      for (const chip of document.querySelectorAll(".zt-chip.run")) {
         let item = chip.parentElement;
         while (item && !(item.dataset && item.dataset.zStopped)) item = item.parentElement;
         if (item && item.dataset.zphase !== "err") {
-          const tx = chip.querySelector(".zs-chip-tx");
+          const tx = chip.querySelector(".zt-chip-tx");
           this.toolBox(item, (tx && tx.textContent) || "tool", "err", "stopped", false);
         }
       }
@@ -2530,48 +2530,48 @@
 
     function build() {
       root = document.createElement("div");
-      root.id = "zs-root";
+      root.id = "zt-root";
       // One consolidated status bar, anchored just above the site's composer
       // (positioned every frame by placeBar). It carries everything: live status,
       // the primary action (Start / Stop) and a "more"
       // menu (other AI sites, custom prompt, support, Discord). No floating panel,
       // no overlay on the input - the composer stays fully usable for plain chat.
       root.innerHTML = `
-        <div id="zs-bar">
-          <span id="zs-dot" class="off" title=""></span>
-          <span id="zt-brand">ZeroTalent <span class="zs-free">v${EXT_VERSION}</span></span>
-          <span id="zs-state"></span>
-          <button id="zs-action"></button>
-          <button id="zs-stop" hidden>■ Stop</button>
-          <a id="zs-discord" href="https://discord.gg/D5G2HAzX8z" target="_blank" rel="noopener" title="Need help? Join our Discord"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
-          <button id="zs-switch" aria-label="Switch AI and options" title="Switch AI, custom prompt, support"><span id="zs-switch-name"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
-          <button id="zs-support" aria-label="Support ZeroTalent" title="Support ZeroTalent"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
+        <div id="zt-bar">
+          <span id="zt-dot" class="off" title=""></span>
+          <span id="zt-brand">ZeroTalent <span class="zt-free">v${EXT_VERSION}</span></span>
+          <span id="zt-state"></span>
+          <button id="zt-action"></button>
+          <button id="zt-stop" hidden>■ Stop</button>
+          <a id="zt-discord" href="https://discord.gg/D5G2HAzX8z" target="_blank" rel="noopener" title="Need help? Join our Discord"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
+          <button id="zt-switch" aria-label="Switch AI and options" title="Switch AI, custom prompt, support"><span id="zt-switch-name"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+          <button id="zt-support" aria-label="Support ZeroTalent" title="Support ZeroTalent"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
         </div>
-        <div id="zs-menu" hidden></div>
-        ${P.unstableWarning ? `<button id="zs-unstable" aria-label="Provider may be unstable" hidden>⚠ unstable</button>` : ""}
+        <div id="zt-menu" hidden></div>
+        ${P.unstableWarning ? `<button id="zt-unstable" aria-label="Provider may be unstable" hidden>⚠ unstable</button>` : ""}
       `;
       document.documentElement.appendChild(root);
-      bar = root.querySelector("#zs-bar");
-      dot = root.querySelector("#zs-dot");
+      bar = root.querySelector("#zt-bar");
+      dot = root.querySelector("#zt-dot");
       brandEl = root.querySelector("#zt-brand");
-      stateEl = root.querySelector("#zs-state");
-      actionBtn = root.querySelector("#zs-action");
-      stopBtn = root.querySelector("#zs-stop");
-      switchBtn = root.querySelector("#zs-switch");
-      supportBtn = root.querySelector("#zs-support");
-      discordEl = root.querySelector("#zs-discord");
-      const swName = root.querySelector("#zs-switch-name");
+      stateEl = root.querySelector("#zt-state");
+      actionBtn = root.querySelector("#zt-action");
+      stopBtn = root.querySelector("#zt-stop");
+      switchBtn = root.querySelector("#zt-switch");
+      supportBtn = root.querySelector("#zt-support");
+      discordEl = root.querySelector("#zt-discord");
+      const swName = root.querySelector("#zt-switch-name");
       if (swName) swName.textContent = P.displayName || P.id;
-      menuEl = root.querySelector("#zs-menu");
-      bar.classList.add(`zs-prov-${P.id}`); // lets CSS tune per-site (e.g. font)
+      menuEl = root.querySelector("#zt-menu");
+      bar.classList.add(`zt-prov-${P.id}`); // lets CSS tune per-site (e.g. font)
       // Provider hook on <html> so overlay.css can tune site-specific CHIP layout
       // (not just the bar). Meta's turn root is full-width with the reply in a
       // nested centered column, so whole-turn chips (result/sys) need re-centering.
-      document.documentElement.classList.add(`zs-site-${P.id}`);
+      document.documentElement.classList.add(`zt-site-${P.id}`);
 
       actionBtn.addEventListener("click", onActionClick);
       stopBtn.addEventListener("click", stopLoop);
-      unstableEl = root.querySelector("#zs-unstable");
+      unstableEl = root.querySelector("#zt-unstable");
       if (unstableEl) {
         // Set the native tooltip via PROPERTY, not the HTML template: the warning
         // text may contain double quotes (e.g. GLM's "No response…"), which would
@@ -2632,9 +2632,9 @@
     // startSession can read it synchronously.
     let customPrompt = "";
     try {
-      chrome.storage.local.get("zsCustomPrompt", (r) => {
-        if (r && typeof r.zsCustomPrompt === "string") {
-          customPrompt = r.zsCustomPrompt;
+      chrome.storage.local.get("ztCustomPrompt", (r) => {
+        if (r && typeof r.ztCustomPrompt === "string") {
+          customPrompt = r.ztCustomPrompt;
           syncMenuPrompt();
         }
       });
@@ -2642,7 +2642,7 @@
     function getCustomPrompt() { return customPrompt; }
     // Reflect the saved value back into the menu textarea (unless being edited).
     function syncMenuPrompt() {
-      const ta = root && root.querySelector("#zs-set-text");
+      const ta = root && root.querySelector("#zt-set-text");
       if (ta && document.activeElement !== ta) ta.value = customPrompt;
     }
 
@@ -2655,16 +2655,16 @@
     // the menu UI and is kept in sync with the bridge's server health.
     let customMcpServers = [];
     try {
-      chrome.storage.local.get("zsCustomMcpServers", (r) => {
-        if (r && Array.isArray(r.zsCustomMcpServers)) {
-          customMcpServers = r.zsCustomMcpServers;
+      chrome.storage.local.get("ztCustomMcpServers", (r) => {
+        if (r && Array.isArray(r.ztCustomMcpServers)) {
+          customMcpServers = r.ztCustomMcpServers;
           if (!menuEl.hidden) buildMenu();
         }
       });
     } catch {}
     function getCustomMcpServers() { return customMcpServers; }
     function saveCustomMcpServers() {
-      try { chrome.storage.local.set({ zsCustomMcpServers: customMcpServers }); } catch {}
+      try { chrome.storage.local.set({ ztCustomMcpServers: customMcpServers }); } catch {}
     }
     // The bridge (config.json + live health) is the SOURCE OF TRUTH for which
     // addon servers actually exist - chrome.storage.local is just a display-name
@@ -2737,14 +2737,14 @@
       let sites = "";
       for (const s of AI_SITES) {
         const current = s.name.toLowerCase() === here;
-        const label = `<span class="zs-site-name"><span>${s.name}</span><span class="zs-site-host">${hostOf(s.url)}</span></span>`;
+        const label = `<span class="zt-site-name"><span>${s.name}</span><span class="zt-site-host">${hostOf(s.url)}</span></span>`;
         sites += current
-          ? `<div class="zs-site-opt zs-site-here">${label}<span class="zs-site-badge">active</span></div>`
-          : `<button class="zs-site-opt" data-u="${s.url}">${label}<span class="zs-site-go">&rarr;</span></button>`;
+          ? `<div class="zt-site-opt zt-site-here">${label}<span class="zt-site-badge">active</span></div>`
+          : `<button class="zt-site-opt" data-u="${s.url}">${label}<span class="zt-site-go">&rarr;</span></button>`;
       }
       let passes = "";
       for (const p of ROBUX_PASSES) {
-        passes += `<button class="zs-tip-opt zs-tip-rbx" data-u="${passUrl(p.id)}"><span class="zs-rbx-cur">R$</span>${p.robux}</button>`;
+        passes += `<button class="zt-tip-opt zt-tip-rbx" data-u="${passUrl(p.id)}"><span class="zt-rbx-cur">R$</span>${p.robux}</button>`;
       }
       const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const mergedServers = mergedMcpServers();
@@ -2752,63 +2752,63 @@
       // is already the main ZeroTalent dot elsewhere) and no remove button (it's
       // the primary server, protected bridge-side too).
       let mcpList =
-        `<div class="zs-mcp-item zs-mcp-item-primary"><div class="zs-mcp-info"><span class="zs-mcp-name">Roblox Studio</span><span class="zs-mcp-url">primary - always connected</span></div></div>`;
+        `<div class="zt-mcp-item zt-mcp-item-primary"><div class="zt-mcp-info"><span class="zt-mcp-name">Roblox Studio</span><span class="zt-mcp-url">primary - always connected</span></div></div>`;
       mergedServers.forEach((s, i) => {
         // alive === undefined -> the bridge hasn't reported this server's health
         // yet (just added/removed, still restarting) - shown neutral, not red.
         const healthClass = s.alive === true ? "on" : s.alive === false ? "off" : "unknown";
         const healthTitle = s.alive === true ? `${s.tools || 0} tools available` : s.alive === false ? "offline" : "status unknown";
-        mcpList += `<div class="zs-mcp-item"><span class="zs-mcp-health zs-mcp-health-${healthClass}" title="${healthTitle}"></span><div class="zs-mcp-info"><span class="zs-mcp-name">${esc(s.name)}</span><span class="zs-mcp-url">${esc(s.command || s.id)}</span></div><button class="zs-mcp-remove" data-id="${esc(s.id)}" title="Remove">✕</button></div>`;
+        mcpList += `<div class="zt-mcp-item"><span class="zt-mcp-health zt-mcp-health-${healthClass}" title="${healthTitle}"></span><div class="zt-mcp-info"><span class="zt-mcp-name">${esc(s.name)}</span><span class="zt-mcp-url">${esc(s.command || s.id)}</span></div><button class="zt-mcp-remove" data-id="${esc(s.id)}" title="Remove">✕</button></div>`;
       });
       menuEl.innerHTML =
-        `<div class="zs-menu-head"><span class="zs-menu-logo">ZeroTalent</span><span class="zs-menu-tag">v${EXT_VERSION}</span></div>
-         <section class="zs-menu-sec">
-           <div class="zs-sec-label"><span>Switch AI</span></div>
+        `<div class="zt-menu-head"><span class="zt-menu-logo">ZeroTalent</span><span class="zt-menu-tag">v${EXT_VERSION}</span></div>
+         <section class="zt-menu-sec">
+           <div class="zt-sec-label"><span>Switch AI</span></div>
            ${sites}
          </section>
-         <section class="zs-menu-sec">
-           <div class="zs-sec-label"><span>Free Support</span></div>
-           <button class="zs-tip-opt zs-tip-star" data-u="${GITHUB_URL}"><span>Star on GitHub</span><span class="zs-tip-sub">free, helps a lot</span></button>
-           ${WORKINK_URL ? `<button class="zs-tip-opt zs-tip-ad" data-u="${WORKINK_URL}"><span>Watch an ad to support</span><span class="zs-tip-sub">free, takes a minute</span></button>` : ""}
+         <section class="zt-menu-sec">
+           <div class="zt-sec-label"><span>Free Support</span></div>
+           <button class="zt-tip-opt zt-tip-star" data-u="${GITHUB_URL}"><span>Star on GitHub</span><span class="zt-tip-sub">free, helps a lot</span></button>
+           ${WORKINK_URL ? `<button class="zt-tip-opt zt-tip-ad" data-u="${WORKINK_URL}"><span>Watch an ad to support</span><span class="zt-tip-sub">free, takes a minute</span></button>` : ""}
          </section>
-         <section class="zs-menu-sec">
-           <div class="zs-sec-label"><span>Support with Robux / Ko-fi</span></div>
-           <button class="zs-tip-opt zs-tip-kofi" data-u="${KOFI_URL}"><span>Tip on Ko-fi</span><span class="zs-tip-sub">any amount</span></button>
-           <div class="zs-tip-sep">or tip in Robux</div>
-           <div class="zs-rbx-grid">${passes}</div>
+         <section class="zt-menu-sec">
+           <div class="zt-sec-label"><span>Support with Robux / Ko-fi</span></div>
+           <button class="zt-tip-opt zt-tip-kofi" data-u="${KOFI_URL}"><span>Tip on Ko-fi</span><span class="zt-tip-sub">any amount</span></button>
+           <div class="zt-tip-sep">or tip in Robux</div>
+           <div class="zt-rbx-grid">${passes}</div>
          </section>
-         <section class="zs-menu-sec">
-           <div class="zs-sec-label"><span>Custom prompt</span></div>
-           <div class="zs-menu-note">Added below the system prompt on every new session. The built-in prompt can't be edited.</div>
-           <textarea id="zs-set-text" rows="4" placeholder="e.g. Always comment your Luau code. Prefer small modular scripts."></textarea>
-           <div class="zs-set-row"><button id="zs-set-save">Save</button><span id="zs-set-status"></span></div>
+         <section class="zt-menu-sec">
+           <div class="zt-sec-label"><span>Custom prompt</span></div>
+           <div class="zt-menu-note">Added below the system prompt on every new session. The built-in prompt can't be edited.</div>
+           <textarea id="zt-set-text" rows="4" placeholder="e.g. Always comment your Luau code. Prefer small modular scripts."></textarea>
+           <div class="zt-set-row"><button id="zt-set-save">Save</button><span id="zt-set-status"></span></div>
          </section>
-         <section class="zs-menu-sec">
-           <div class="zs-sec-label"><span>MCP servers</span></div>
-           <div class="zs-menu-note">Roblox Studio is always connected (primary). Add another MCP server (e.g. Blender, Sketchfab) as an addon - the bridge restarts briefly to load it. Experimental.</div>
+         <section class="zt-menu-sec">
+           <div class="zt-sec-label"><span>MCP servers</span></div>
+           <div class="zt-menu-note">Roblox Studio is always connected (primary). Add another MCP server (e.g. Blender, Sketchfab) as an addon - the bridge restarts briefly to load it. Experimental.</div>
            ${mcpList}
-           <div class="zs-mcp-sep"></div>
-           <input id="zs-mcp-name" class="zs-mcp-field" placeholder="Name, e.g. Blender" />
-           <input id="zs-mcp-url" class="zs-mcp-field" placeholder="Start command, e.g. npx -y @some/mcp-server" />
-           <div class="zs-set-row"><button id="zs-mcp-add">Add server</button><span id="zs-mcp-status"></span></div>
+           <div class="zt-mcp-sep"></div>
+           <input id="zt-mcp-name" class="zt-mcp-field" placeholder="Name, e.g. Blender" />
+           <input id="zt-mcp-url" class="zt-mcp-field" placeholder="Start command, e.g. npx -y @some/mcp-server" />
+           <div class="zt-set-row"><button id="zt-mcp-add">Add server</button><span id="zt-mcp-status"></span></div>
          </section>`;
       const open = (url) => { try { window.open(url, "_blank", "noopener"); } catch {} menuEl.hidden = true; };
-      menuEl.querySelectorAll("button.zs-site-opt, .zs-tip-opt").forEach((b) =>
+      menuEl.querySelectorAll("button.zt-site-opt, .zt-tip-opt").forEach((b) =>
         b.addEventListener("click", () => open(b.dataset.u)));
-      const ta = menuEl.querySelector("#zs-set-text");
-      const saveBtn = menuEl.querySelector("#zs-set-save");
-      const status = menuEl.querySelector("#zs-set-status");
+      const ta = menuEl.querySelector("#zt-set-text");
+      const saveBtn = menuEl.querySelector("#zt-set-save");
+      const status = menuEl.querySelector("#zt-set-status");
       ta.value = customPrompt;
       saveBtn.addEventListener("click", () => {
         customPrompt = ta.value;
-        try { chrome.storage.local.set({ zsCustomPrompt: customPrompt }); } catch {}
+        try { chrome.storage.local.set({ ztCustomPrompt: customPrompt }); } catch {}
         status.textContent = "Saved ✓";
         setTimeout(() => { status.textContent = ""; }, 1600);
       });
-      const mcpNameEl = menuEl.querySelector("#zs-mcp-name");
-      const mcpUrlEl = menuEl.querySelector("#zs-mcp-url");
-      const mcpStatus = menuEl.querySelector("#zs-mcp-status");
-      const mcpAddBtn = menuEl.querySelector("#zs-mcp-add");
+      const mcpNameEl = menuEl.querySelector("#zt-mcp-name");
+      const mcpUrlEl = menuEl.querySelector("#zt-mcp-url");
+      const mcpStatus = menuEl.querySelector("#zt-mcp-status");
+      const mcpAddBtn = menuEl.querySelector("#zt-mcp-add");
       // Disable every add/remove control and show the restart spinner. Adding or
       // removing a server rewrites config.json and restarts the whole bridge, so
       // no other server edit may run until it is back.
@@ -2816,13 +2816,13 @@
       function setMcpBusy(on, label) {
         mcpBusy = on;
         mcpAddBtn.disabled = on;
-        menuEl.querySelectorAll(".zs-mcp-remove").forEach((b) => (b.disabled = on));
+        menuEl.querySelectorAll(".zt-mcp-remove").forEach((b) => (b.disabled = on));
         mcpStatus.innerHTML = on
-          ? `<span class="zs-mcp-spin-row"><span class="zs-mcp-spin"></span>${label || "Restarting bridge…"}</span>`
+          ? `<span class="zt-mcp-spin-row"><span class="zt-mcp-spin"></span>${label || "Restarting bridge…"}</span>`
           : "";
       }
 
-      menuEl.querySelectorAll(".zs-mcp-remove").forEach((b) =>
+      menuEl.querySelectorAll(".zt-mcp-remove").forEach((b) =>
         b.addEventListener("click", async () => {
           if (mcpBusy) return;
           const id = b.dataset.id;
@@ -2870,47 +2870,47 @@
     // ── First-time onboarding card (bridge missing) ─────────────────────────
     let setupCard = null, setupSeen = false, setupRaf = null;
     try {
-      chrome.storage.local.get("zsSetupSeen", (r) => {
-        if (r && r.zsSetupSeen) setupSeen = true;
+      chrome.storage.local.get("ztSetupSeen", (r) => {
+        if (r && r.ztSetupSeen) setupSeen = true;
       });
     } catch {}
 
     function buildSetup() {
       setupCard = document.createElement("div");
-      setupCard.id = "zs-setup";
+      setupCard.id = "zt-setup";
       setupCard.hidden = true;
       const videoBtn = VIDEO_URL
-        ? `<a id="zs-setup-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch tutorial</a>`
+        ? `<a id="zt-setup-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch tutorial</a>`
         : "";
       setupCard.innerHTML =
-        `<div id="zs-setup-head"><span id="zs-setup-logo">ZeroTalent</span><span id="zs-setup-tag">Setup</span></div>` +
-        `<div id="zs-setup-sub">The <b>Bridge</b> is what connects this chat to Roblox Studio. Three steps and you're running.</div>` +
-        `<ol id="zs-setup-steps">` +
+        `<div id="zt-setup-head"><span id="zt-setup-logo">ZeroTalent</span><span id="zt-setup-tag">Setup</span></div>` +
+        `<div id="zt-setup-sub">The <b>Bridge</b> is what connects this chat to Roblox Studio. Three steps and you're running.</div>` +
+        `<ol id="zt-setup-steps">` +
           `<li>Download the Bridge from GitHub</li>` +
           `<li>Run <code>start.bat</code></li>` +
           `<li>Back here, click <b>Start Roblox agent</b></li>` +
         `</ol>` +
-        `<div class="zs-setup-copy-row">` +
-          `<input type="text" id="zs-setup-link" readonly value="${GITHUB_URL}">` +
-          `<button id="zs-setup-copy">Copy</button>` +
+        `<div class="zt-setup-copy-row">` +
+          `<input type="text" id="zt-setup-link" readonly value="${GITHUB_URL}">` +
+          `<button id="zt-setup-copy">Copy</button>` +
         `</div>` +
         videoBtn +
-        `<button id="zs-setup-dismiss">Got it</button>`;
+        `<button id="zt-setup-dismiss">Got it</button>`;
       document.documentElement.appendChild(setupCard);
 
-      setupCard.querySelector("#zs-setup-copy").addEventListener("click", () => {
+      setupCard.querySelector("#zt-setup-copy").addEventListener("click", () => {
         try { navigator.clipboard.writeText(GITHUB_URL); } catch {
-          const inp = setupCard.querySelector("#zs-setup-link");
+          const inp = setupCard.querySelector("#zt-setup-link");
           inp.select(); try { document.execCommand("copy"); } catch {}
         }
-        const btn = setupCard.querySelector("#zs-setup-copy");
+        const btn = setupCard.querySelector("#zt-setup-copy");
         btn.textContent = "Copied!";
         setTimeout(() => { btn.textContent = "Copy"; }, 1600);
       });
 
-      setupCard.querySelector("#zs-setup-dismiss").addEventListener("click", () => {
+      setupCard.querySelector("#zt-setup-dismiss").addEventListener("click", () => {
         setupSeen = true;
-        try { chrome.storage.local.set({ zsSetupSeen: true }); } catch {}
+        try { chrome.storage.local.set({ ztSetupSeen: true }); } catch {}
         hideSetup();
       });
     }
@@ -2973,7 +2973,7 @@
       // chats share a key, and the conversation id only appears mid-bootstrap).
       else if (A.starting) {
         toneClass = "starting";
-        indicator = `<span class="zs-spin"></span>`;
+        indicator = `<span class="zt-spin"></span>`;
         msg = `Starting the Roblox agent…`;
         label = "Starting…"; kind = "starting"; disabled = true;
       } else if (A.started) {
@@ -3005,7 +3005,7 @@
           // offline)" path) - they may only want the addon tools (e.g. Blender).
           // Keep the YELLOW dot as the honest health signal, but do NOT keep the
           // red imperative "open Roblox Studio" nag on screen for the whole
-          // session (warn=false → no zs-state-warn red text). The full nag
+          // session (warn=false → no zt-state-warn red text). The full nag
           // still shows when NO server is usable (the branches below).
           toneClass = "warn";
           msg = `<b>Agent active</b>${tools ? ` · ${tools} tools` : ""} · Roblox offline`;
@@ -3103,13 +3103,13 @@
       const sig = [toneClass, indicator, msg, label, kind, disabled, warn, busy, showExtras].join("|");
       if (sig === lastBarSig) return;
       lastBarSig = sig;
-      // Set the tone WITHOUT clobbering other classes (e.g. zs-bar-inline, which
+      // Set the tone WITHOUT clobbering other classes (e.g. zt-bar-inline, which
       // placeBar adds for the in-flow mount - overwriting className broke the
       // layout, making the bar fall back to fixed positioning and overlap).
       bar.classList.remove("tone-standby", "tone-active", "tone-warn", "tone-noagent", "tone-starting");
       bar.classList.add(`tone-${toneClass}`);
-      stateEl.innerHTML = indicator + `<span class="zs-state-txt">${msg}</span>`;
-      stateEl.classList.toggle("zs-state-warn", warn);
+      stateEl.innerHTML = indicator + `<span class="zt-state-txt">${msg}</span>`;
+      stateEl.classList.toggle("zt-state-warn", warn);
       actionBtn.textContent = label;
       actionBtn.dataset.kind = kind;
       actionBtn.disabled = disabled;
@@ -3198,7 +3198,7 @@
       // bridge later drops, it would reappear on top of the bridge-lost banner).
       if (s.connected && !setupSeen) {
         setupSeen = true;
-        try { chrome.storage.local.set({ zsSetupSeen: true }); } catch {}
+        try { chrome.storage.local.set({ ztSetupSeen: true }); } catch {}
       }
       renderBar();
       refreshSetup(s.connected);
@@ -3215,13 +3215,13 @@
       A.staleExtension = true;
       renderBar();
       if (bridgeBannerEl) { bridgeBannerEl.remove(); bridgeBannerEl = null; }
-      if (root.querySelector(".zs-banner.zs-stale")) return;
+      if (root.querySelector(".zt-banner.zt-stale")) return;
       const b = document.createElement("div");
-      b.className = "zs-banner limit zs-stale";
-      b.innerHTML = `<div class="zs-banner-t">⚠ Reload this page to reconnect ZeroTalent</div>
-        <div class="zs-banner-m">ZeroTalent was updated or reloaded while this tab was open, so this page is still running the old copy and commands can no longer run. Your bridge and Roblox Studio are fine - only this page needs refreshing.</div>
-        <div class="zs-banner-acts"><button class="zs-banner-reload">Reload page</button></div>`;
-      b.querySelector(".zs-banner-reload").addEventListener("click", () => location.reload());
+      b.className = "zt-banner limit zt-stale";
+      b.innerHTML = `<div class="zt-banner-t">⚠ Reload this page to reconnect ZeroTalent</div>
+        <div class="zt-banner-m">ZeroTalent was updated or reloaded while this tab was open, so this page is still running the old copy and commands can no longer run. Your bridge and Roblox Studio are fine - only this page needs refreshing.</div>
+        <div class="zt-banner-acts"><button class="zt-banner-reload">Reload page</button></div>`;
+      b.querySelector(".zt-banner-reload").addEventListener("click", () => location.reload());
       root.appendChild(b);
       bridgeBannerEl = b;
     }
@@ -3234,16 +3234,16 @@
       }
       if (bridgeBannerEl) return; // already shown
       const b = document.createElement("div");
-      b.className = "zs-banner limit";
+      b.className = "zt-banner limit";
       // The setup tutorial lives INSIDE this banner (not as a separate card) so it
       // can never overlap the alert - the previous standalone onboarding card did.
       const videoLink = VIDEO_URL
-        ? `<a class="zs-banner-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch setup tutorial</a>`
+        ? `<a class="zt-banner-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch setup tutorial</a>`
         : "";
-      b.innerHTML = `<div class="zs-banner-t">⚠ Lost connection to ZeroTalent</div>
-        <div class="zs-banner-m">The ZeroTalent bridge stopped on your PC. Restart it (run start.bat and keep Roblox Studio open): the agent will reconnect automatically as soon as it is detected again.</div>
-        <div class="zs-banner-acts">${videoLink}<button class="zs-banner-x">Close</button></div>`;
-      b.querySelector(".zs-banner-x").addEventListener("click", () => { b.remove(); if (bridgeBannerEl === b) bridgeBannerEl = null; });
+      b.innerHTML = `<div class="zt-banner-t">⚠ Lost connection to ZeroTalent</div>
+        <div class="zt-banner-m">The ZeroTalent bridge stopped on your PC. Restart it (run start.bat and keep Roblox Studio open): the agent will reconnect automatically as soon as it is detected again.</div>
+        <div class="zt-banner-acts">${videoLink}<button class="zt-banner-x">Close</button></div>`;
+      b.querySelector(".zt-banner-x").addEventListener("click", () => { b.remove(); if (bridgeBannerEl === b) bridgeBannerEl = null; });
       root.appendChild(b);
       bridgeBannerEl = b;
     }
@@ -3293,15 +3293,15 @@
         toast("Tip: click “▶︎ Start Roblox agent” to let the AI control Roblox Studio.");
       }
       if (!actionBtn) return;
-      actionBtn.classList.add("zs-flash");
-      setTimeout(() => actionBtn.classList.remove("zs-flash"), 1200);
+      actionBtn.classList.add("zt-flash");
+      setTimeout(() => actionBtn.classList.remove("zt-flash"), 1200);
     }
 
     // ── Theme auto-detection (light / dark) ─────────────────────────────────
     // The panel and the in-conversation chips are dark-themed by default. On a
     // LIGHT host page the chips' light text on a near-transparent tint becomes
     // invisible, so we detect the page's effective background luminance and add
-    // `.zs-light` to <html>; overlay.css then flips to readable light colours.
+    // `.zt-light` to <html>; overlay.css then flips to readable light colours.
     // Most chat sites declare their theme EXPLICITLY (a `dark`/`light` class on
     // <html>/<body>, a data-theme attribute, or CSS color-scheme) - far more
     // reliable than luminance, since many (e.g. z.ai) leave <html>/<body> with a
@@ -3341,7 +3341,7 @@
         if (m.length < 3) return;
         light = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2] > 140;
       }
-      document.documentElement.classList.toggle("zs-light", light);
+      document.documentElement.classList.toggle("zt-light", light);
     }
 
     // Where the bar lives INSIDE the site's composer. We insert it as a real,
@@ -3388,7 +3388,7 @@
 
       // Self-heal: a SPA navigation or a full re-render on the host (seen on Arena
       // when the message frame jumps/teleports to the bottom) can detach our whole
-      // #zs-root from <html>, taking the bar with it - and nothing re-adds it, so
+      // #zt-root from <html>, taking the bar with it - and nothing re-adds it, so
       // the panel just vanishes. Re-append it whenever it's been detached; this
       // rAF loop is resilient (its next frame is scheduled before any body code),
       // so the panel reappears on the very next frame.
@@ -3425,13 +3425,13 @@
         if (bar.parentElement !== mount.parent || bar.nextElementSibling !== mount.before) {
           try { mount.parent.insertBefore(bar, mount.before || null); } catch {}
         }
-        if (!bar.classList.contains("zs-bar-inline")) {
-          bar.classList.add("zs-bar-inline");
+        if (!bar.classList.contains("zt-bar-inline")) {
+          bar.classList.add("zt-bar-inline");
           bar.style.cssText = ""; // drop any leftover float positioning
         }
         // Transparent (blends in) when mounted INSIDE the input box; surface card
         // when mounted ABOVE it. The provider's barMount() signals which via .inside.
-        bar.classList.toggle("zs-bar-inside", !!mount.inside);
+        bar.classList.toggle("zt-bar-inside", !!mount.inside);
         bar.style.display = "flex";
         if (menuEl && !menuEl.hidden) {
           const br = bar.getBoundingClientRect();
@@ -3444,16 +3444,16 @@
 
       // Anchored mode: the provider wants the integrated, in-composer LOOK but
       // its composer is a framework-reconciled subtree we must NOT insert our
-      // node into (e.g. Kimi's Vue tree - inserting #zs-bar there makes Vue's
+      // node into (e.g. Kimi's Vue tree - inserting #zt-bar there makes Vue's
       // next diff reuse the bar node as a host and nest the editor inside it).
-      // So we keep the bar in our own #zs-root, position it (position:fixed) to
+      // So we keep the bar in our own #zt-root, position it (position:fixed) to
       // hug the composer's top edge at full width, and RESERVE that strip with
       // padding-top on the composer so it reads as in-flow without ever becoming
       // a child of the framework's DOM. barAnchor() returns the element to hug.
       const anchorEl = (P.barAnchor && P.barAnchor()) || null;
       if (anchorEl && anchorEl.isConnected) {
-        bar.classList.remove("zs-bar-inline", "zs-bar-inside");
-        bar.classList.add("zs-bar-anchored");
+        bar.classList.remove("zt-bar-inline", "zt-bar-inside");
+        bar.classList.add("zt-bar-anchored");
         if (root && bar.parentElement !== root) root.appendChild(bar);
         const r = anchorEl.getBoundingClientRect();
         if (!r.width) { bar.style.display = "none"; clearAnchorPad(); if (menuEl) menuEl.hidden = true; return; }
@@ -3466,20 +3466,20 @@
         bar.style.top = Math.round(r.top) + "px";
         bar.style.width = Math.round(r.width) + "px";
         if (menuEl && !menuEl.hidden) {
-          bar.classList.remove("zs-bar-inline"); // ensure fixed geometry for menu math
+          bar.classList.remove("zt-bar-inline"); // ensure fixed geometry for menu math
           menuEl.style.right = Math.round(window.innerWidth - (r.left + r.width)) + "px";
           menuEl.style.bottom = Math.round(window.innerHeight - r.top + 6) + "px";
           menuEl.style.maxHeight = Math.max(140, Math.round(r.top - 16)) + "px";
         }
         return;
       }
-      bar.classList.remove("zs-bar-anchored");
+      bar.classList.remove("zt-bar-anchored");
       clearAnchorPad();
 
       // Fallback: float just above the editor (fixed positioning), for sites
       // where no clean inline mount could be resolved.
-      if (bar.classList.contains("zs-bar-inline")) {
-        bar.classList.remove("zs-bar-inline");
+      if (bar.classList.contains("zt-bar-inline")) {
+        bar.classList.remove("zt-bar-inline");
         if (root && bar.parentElement !== root) root.appendChild(bar);
       }
       const f = (P.getEditor && P.getEditor()) || (P.composerFrame && P.composerFrame());
@@ -3565,15 +3565,15 @@
       const ed = P.getEditor();
       if (!on) {
         if (cover) { cover.style.display = "none"; cover.dataset.on = ""; }
-        if (ed) ed.classList.remove("zs-typing");
+        if (ed) ed.classList.remove("zt-typing");
         cancelAnimationFrame(coverRaf);
         return;
       }
       if (!ed) return;
-      ed.classList.add("zs-typing"); // make the typed text itself invisible
+      ed.classList.add("zt-typing"); // make the typed text itself invisible
       if (!cover) {
         cover = document.createElement("div");
-        cover.id = "zs-input-cover";
+        cover.id = "zt-input-cover";
         cover.innerHTML = `<span>Agent is working…</span>`;
         document.documentElement.appendChild(cover);
       }
@@ -3589,7 +3589,7 @@
         // recreate the editor on each inject/clear (Kimi's Vue) drop the class,
         // which would un-hide the raw text and un-cap its height. Cheap idempotent
         // add every frame keeps the mask + height cap glued to the live node.
-        if (!e.classList.contains("zs-typing")) e.classList.add("zs-typing");
+        if (!e.classList.contains("zt-typing")) e.classList.add("zt-typing");
         // The cover is SIZED to coverTarget() when a provider supplies one, else
         // to the editor node itself. Some composers (Meta AI) make the editable a
         // tiny line inside a much larger rounded card - covering only the editor
@@ -3615,7 +3615,7 @@
         // Clip the cover to the composer's VISIBLE band. Some composers grow the
         // inner editor node past a scrolling ancestor that clips it (Kimi's Vue
         // RECREATES .chat-input-editor on every inject/clear, dropping the
-        // .zs-typing height cap, so the editor balloons to ~1500px while its
+        // .zt-typing height cap, so the editor balloons to ~1500px while its
         // .chat-input-editor-container caps the visible box via overflow:auto).
         // Measuring the raw editor then centres the cover on the giant editor's
         // midpoint - far below the visible input - so it "vanishes" off the box.
@@ -3690,7 +3690,7 @@
         // (seen on Cloudflare's 1-line textarea). For a composer already taller
         // than MIN_H the maths reduces to the old `r.top - PAD`, so DeepSeek/Gemini
         // are unchanged.
-        // Hard ceiling: even though .zs-typing caps the editor's visual height
+        // Hard ceiling: even though .zt-typing caps the editor's visual height
         // (see overlay.css), belt-and-suspenders clamp the cover so a composer
         // whose growing element escapes that CSS cap on some provider can never
         // turn the "Agent is working…" cover into a full-page white slab.
@@ -3715,7 +3715,7 @@
 
     function toast(msg) {
       const t = document.createElement("div");
-      t.className = "zs-toast";
+      t.className = "zt-toast";
       t.textContent = msg;
       root.appendChild(t);
       setTimeout(() => t.classList.add("show"), 10);
@@ -3724,14 +3724,14 @@
 
     function banner(kind, title, msg) {
       const b = document.createElement("div");
-      b.className = `zs-banner ${kind}`;
-      b.innerHTML = `<div class="zs-banner-t"></div><div class="zs-banner-m"></div>
-        <div class="zs-banner-acts">
-          <button class="zs-banner-x">Close</button>
+      b.className = `zt-banner ${kind}`;
+      b.innerHTML = `<div class="zt-banner-t"></div><div class="zt-banner-m"></div>
+        <div class="zt-banner-acts">
+          <button class="zt-banner-x">Close</button>
         </div>`;
-      b.querySelector(".zs-banner-t").textContent = title;
-      b.querySelector(".zs-banner-m").textContent = msg;
-      b.querySelector(".zs-banner-x").addEventListener("click", () => b.remove());
+      b.querySelector(".zt-banner-t").textContent = title;
+      b.querySelector(".zt-banner-m").textContent = msg;
+      b.querySelector(".zt-banner-x").addEventListener("click", () => b.remove());
       root.appendChild(b);
     }
 
@@ -3740,26 +3740,26 @@
     // every provider and never touches the site's DOM. Only the most recent
     // capture is kept - a new one replaces the old.
     function showImages(images, toolName) {
-      root.querySelectorAll(".zs-shot").forEach((e) => e.remove());
+      root.querySelectorAll(".zt-shot").forEach((e) => e.remove());
       const wrap = document.createElement("div");
-      wrap.className = "zs-shot";
+      wrap.className = "zt-shot";
       const hdr = document.createElement("div");
-      hdr.className = "zs-shot-hdr";
+      hdr.className = "zt-shot-hdr";
       const ttl = document.createElement("span");
-      ttl.className = "zs-shot-ttl";
+      ttl.className = "zt-shot-ttl";
       ttl.textContent = `${toolName} · ${images.length} image${images.length > 1 ? "s" : ""}`;
       const close = document.createElement("button");
-      close.className = "zs-shot-x";
+      close.className = "zt-shot-x";
       close.textContent = "✕";
       close.addEventListener("click", () => wrap.remove());
       hdr.appendChild(ttl);
       hdr.appendChild(close);
       wrap.appendChild(hdr);
       const body = document.createElement("div");
-      body.className = "zs-shot-body";
+      body.className = "zt-shot-body";
       for (const img of images) {
         const el = document.createElement("img");
-        el.className = "zs-shot-img";
+        el.className = "zt-shot-img";
         el.src = `data:${img.mimeType || "image/jpeg"};base64,${img.data}`;
         body.appendChild(el);
       }
@@ -3793,14 +3793,14 @@
   }
 
   function setChipDetail(item, text) {
-    const dt = item && item.querySelector(".zs-chip .zs-chip-dt");
+    const dt = item && item.querySelector(".zt-chip .zt-chip-dt");
     if (dt) dt.textContent = text;
   }
 
   // Update ONLY the chip's label text (no innerHTML rebuild), so live-correcting
   // the name mid-stream doesn't restart the spinner or wipe the token meter.
   function setChipLabel(item, text) {
-    const tx = item && item.querySelector(".zs-chip .zs-chip-tx");
+    const tx = item && item.querySelector(".zt-chip .zt-chip-tx");
     if (tx && tx.textContent !== text) tx.textContent = text;
   }
 
@@ -3819,7 +3819,7 @@
   // fired 8s/2s after a Stop with no user action, un-stopping the halted turn).
   let _userClickAt = 0;
   document.addEventListener("click", (e) => {
-    if (e.isTrusted && !(e.target && e.target.closest && e.target.closest("#zs-root"))) {
+    if (e.isTrusted && !(e.target && e.target.closest && e.target.closest("#zt-root"))) {
       _userClickAt = Date.now();
     }
   }, true);
@@ -3883,7 +3883,7 @@
       // Distinguish the two by ORDER, not a fixed delay: require the latest
       // trusted click to fall clearly AFTER the Stop (clickAfterStop). A native
       // stop click lands ~at A.stopAt, so it fails this and can't self-resume;
-      // the extension's own "■ Stop" is inside #zs-root and never updates
+      // the extension's own "■ Stop" is inside #zt-root and never updates
       // _userClickAt at all, so only the later regenerate qualifies. This
       // replaces the old absolute `stopAge > 3000` grace, which also blocked a
       // user who regenerated quickly (~1.5s) after Stop - the real bug seen live.
@@ -3916,7 +3916,7 @@
           // holds the stale command and keep the coherent red "stopped" look until
           // Kimi actually replaces it (see the zRegenLen guard in classify).
           try {
-            it.dataset.zRegenLen = String(P.classifyText(it, ".zs-chip").length);
+            it.dataset.zRegenLen = String(P.classifyText(it, ".zt-chip").length);
             it.dataset.zRegenAt = String(Date.now());
           } catch {}
         }
@@ -3963,7 +3963,7 @@
         // and Gemini queues that stray abort against the conversation, then
         // KILLS THE NEXT reply the instant it starts ("Vous avez interrompu
         // cette réponse" on a message the user never stopped - validated live,
-        // 2026-07: two stray stop.retry clicks after a ZS Stop made the next
+        // 2026-07: two stray stop.retry clicks after a ZT Stop made the next
         // two user turns die instantly; with no stray clicks the same flow
         // worked). A swallowed first click - the case this retry exists for -
         // always shows up as the stream STILL writing, i.e. growth past the
@@ -3992,7 +3992,7 @@
 
     // Tool is executing on the MCP → timer on its chip.
     if (A.toolRunning && A.toolItem) {
-      const s = elapsedOn(A.toolItem, "zsToolT0", A.toolStart).toFixed(1);
+      const s = elapsedOn(A.toolItem, "ztToolT0", A.toolStart).toFixed(1);
       setChipDetail(A.toolItem, (A.toolArg ? A.toolArg + " · " : "") + `${s}s`);
       return;
     }
@@ -4007,7 +4007,7 @@
         const name = ZTParse.toolNameFromText(reply);
         if (name && name !== "command") setChipLabel(item, name);
         const tokens = Math.floor(reply.length / TOKEN_CHARS);
-        const s = Math.round(elapsedOn(item, "zsGenT0"));
+        const s = Math.round(elapsedOn(item, "ztGenT0"));
         setChipDetail(item, `~${formatCount(tokens)} tokens · ${s}s`);
         return;
       }
@@ -4019,10 +4019,10 @@
   // ════════════════════════════════════════════════════════════════════════
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === "zs-status") {
+    if (msg && msg.type === "zt-status") {
       ui.setStatus({ connected: msg.connected, mcpAlive: msg.mcpAlive, studio: msg.studio, studioApp: msg.studioApp, studioProc: msg.studioProc, tools: msg.tools, servers: msg.servers });
     }
-    if (msg && msg.type === "zs-open-menu") {
+    if (msg && msg.type === "zt-open-menu") {
       ui.openMenu(false); // from the popup's Settings button — opens at the top (Switch AI / custom prompt)
     }
   });
@@ -4066,13 +4066,13 @@
     if (!path) return;
     if (startedSessions.has(path)) return;
     startedSessions.add(path);
-    try { chrome.storage.local.set({ zsStartedSessions: [...startedSessions].slice(-300) }); } catch {}
+    try { chrome.storage.local.set({ ztStartedSessions: [...startedSessions].slice(-300) }); } catch {}
   }
   // Load the persisted set once, then re-sync.
   try {
-    chrome.storage.local.get("zsStartedSessions", (r) => {
-      if (r && Array.isArray(r.zsStartedSessions)) {
-        for (const p of r.zsStartedSessions) startedSessions.add(p);
+    chrome.storage.local.get("ztStartedSessions", (r) => {
+      if (r && Array.isArray(r.ztStartedSessions)) {
+        for (const p of r.ztStartedSessions) startedSessions.add(p);
         syncSessionState();
       }
     });
@@ -4084,7 +4084,7 @@
   function domHasZsSignal() {
     for (const it of P.allItems()) {
       const txt = it.textContent || "";
-      if (txt.includes(ZS.SYS_MARKER)) return true;
+      if (txt.includes(ZT.SYS_MARKER)) return true;
       if (/(^|\n)\s*Output of '[^']+':/.test(txt) || txt.includes("(System note:")) return true;
       // Deliberately NO bare command-shape test here. An assistant turn that
       // merely CONTAINS {"command":...} / ###LUA### is NOT proof of a session:
@@ -4097,7 +4097,7 @@
       // always followed by our injected "Output of '...'" feedback turn, which
       // the test above already catches. Virtualization (the marker turns
       // scrolling out of the DOM) is covered by the persisted per-conversation
-      // key set (startedSessions / zsStartedSessions in rememberSession), not
+      // key set (startedSessions / ztStartedSessions in rememberSession), not
       // by this heuristic.
     }
     return false;
@@ -4206,19 +4206,19 @@
     if (A.injectHideUntil && Date.now() < A.injectHideUntil) {
       const users = items.filter((it) => P.isUserItem(it));
       const last = users[users.length - 1];
-      if (last && !last.classList.contains("zs-hidden") &&
+      if (last && !last.classList.contains("zt-hidden") &&
           users.length > (A.injectPreUser || 0)) {
-        last.classList.add("zs-hidden");
+        last.classList.add("zt-hidden");
         A.injectHideUntil = 0; // one-shot: this turn is now masked
         diag("result.prehide", { users: users.length });
       }
     }
     for (const item of items) {
-      if (item.classList.contains("zs-hidden")) continue;
-      const txt = P.classifyText(item, ".zs-chip");
-      if (txt.includes(ZS.SYS_MARKER) ||
+      if (item.classList.contains("zt-hidden")) continue;
+      const txt = P.classifyText(item, ".zt-chip");
+      if (txt.includes(ZT.SYS_MARKER) ||
           (P.isUserItem(item) && ZTParse.isInjectedFeedback(txt))) {
-        item.classList.add("zs-hidden");
+        item.classList.add("zt-hidden");
       }
     }
   }
@@ -4344,7 +4344,7 @@
     const all = P.allItems();
     const after = all[all.indexOf(item) + 1];
     if (after && P.isUserItem(after) &&
-        ZTParse.isInjectedFeedback(P.classifyText(after, ".zs-chip"))) return;
+        ZTParse.isInjectedFeedback(P.classifyText(after, ".zt-chip"))) return;
     const txt = P.itemText(item);
     if (!ZTParse.hasToolSignature(txt)) return;
     // Node-independent dedupe: this turn's command was already dispatched (by the
