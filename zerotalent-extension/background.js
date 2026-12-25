@@ -371,6 +371,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       case "reconnect":
         reconnectDelay = RECONNECT_MIN;
+        {
+          const old = ws;
+          ws = null;
+          connected = false;
+          if (old) { old.onclose = null; old.onerror = null; try { old.close(); } catch {} }
+        }
         connect();
         sendResponse({ ok: true });
         break;
