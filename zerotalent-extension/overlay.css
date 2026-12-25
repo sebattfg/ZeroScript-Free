@@ -1019,3 +1019,118 @@ html.zt-light .zt-tip-sub,
 html.zt-light .zt-rbx-cur,
 html.zt-light .zt-tip-sep { color: #6b7280; }
 html.zt-light .zt-tip-rbx { color: #374151; }
+
+
+/* ── minimal interface overrides ────────────────────────────────────────────
+   Visual-only layer: preserves the existing DOM, provider placement, states,
+   controls and interaction logic while removing decorative surfaces. */
+#zt-bar {
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(20, 20, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 8px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(8px);
+}
+#zt-bar.zt-bar-inline {
+  padding: 5px 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#zt-bar.zt-bar-inline.zt-bar-inside,
+#zt-bar.zt-bar-anchored {
+  padding: 6px 12px 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 0;
+  box-shadow: none;
+}
+#zt-brand { font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.zt-free { font-size: 9px; color: #777; }
+#zt-dot { width: 7px; height: 7px; }
+#zt-dot.on, #zt-dot.warn { box-shadow: none; }
+#zt-state { gap: 5px; font-size: 11px; opacity: .78; }
+#zt-state b { font-weight: 600; }
+#zt-action, #zt-stop {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+#zt-action[data-kind="start"] {
+  background: #e5e5e5;
+  color: #171717;
+  border: 1px solid #e5e5e5;
+}
+#zt-action[data-kind="start"]:hover { background: #fff; }
+#zt-action[data-kind="start-degraded"] {
+  background: #d6a64b;
+  color: #171717;
+  border: 1px solid #d6a64b;
+}
+#zt-action:disabled {
+  background: transparent;
+  color: #777;
+  border-color: rgba(255,255,255,.12);
+}
+#zt-stop { background: #b91c1c; border: 0; }
+#zt-discord, #zt-support {
+  width: 25px; height: 25px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: #999;
+}
+#zt-discord:hover, #zt-support:hover { background: rgba(255,255,255,.07); color: #eee; }
+#zt-switch {
+  height: 25px;
+  padding: 0 7px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: #aaa;
+  font-size: 11px;
+}
+#zt-switch:hover { background: rgba(255,255,255,.07); color: #eee; }
+
+/* Compact, quiet menus and notices. */
+#zt-menu { width: 250px; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+.zt-menu-head { padding: 10px 12px; }
+.zt-menu-sec { padding: 9px 12px; }
+.zt-menu-sec + .zt-menu-sec { border-top-color: rgba(255,255,255,.055); }
+.zt-site-opt { padding: 7px 8px; border-radius: 5px; }
+.zt-tip-opt { padding: 7px 9px; border-radius: 6px; }
+.zt-mcp-item { padding: 6px 8px; border-radius: 5px; }
+.zt-toast { border-radius: 7px; box-shadow: 0 4px 16px rgba(0,0,0,.2); }
+.zt-banner, #zt-setup, .zt-shot {
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.28);
+}
+
+/* Light host pages keep the same restrained treatment. */
+html.zt-light #zt-bar {
+  background: rgba(255,255,255,.96);
+  border-color: rgba(0,0,0,.10);
+  box-shadow: 0 3px 14px rgba(0,0,0,.08);
+}
+html.zt-light #zt-bar.zt-bar-inline,
+html.zt-light #zt-bar.zt-bar-inline.zt-bar-inside,
+html.zt-light #zt-bar.zt-bar-anchored {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(0,0,0,.07);
+  box-shadow: none;
+}
+html.zt-light #zt-action[data-kind="start"] { background: #262626; color: #fff; border-color: #262626; }
+html.zt-light #zt-action[data-kind="start"]:hover { background: #111; }
+html.zt-light #zt-discord, html.zt-light #zt-support, html.zt-light #zt-switch {
+  background: transparent; border: 0; color: #737373;
+}
+html.zt-light #zt-discord:hover, html.zt-light #zt-support:hover, html.zt-light #zt-switch:hover {
+  background: rgba(0,0,0,.05); color: #171717;
+}
