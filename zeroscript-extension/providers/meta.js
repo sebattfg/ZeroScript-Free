@@ -34,7 +34,7 @@
 //        its line spans with "\n" to rebuild the source (same fix class as GLM's
 //        .cm-line / Qwen's Monaco).
 //  - IMPORTANT (viability): Meta AI's guardrail REFUSES to emit command JSON when
-//    the framing is thin; the FULL ZeroScript system prompt (with the "commands
+//    the framing is thin; the FULL ZeroTalent system prompt (with the "commands
 //    are NOT function calls, just TYPE the JSON" reassurance) defuses it and it
 //    complies. Nothing to do in code - just never bootstrap with a stripped prompt.
 // eslint-disable-next-line no-unused-vars
@@ -470,7 +470,7 @@ const ZSProvider = (() => {
     const arr = new Uint8Array(bin.length);
     for (let j = 0; j < bin.length; j++) arr[j] = bin.charCodeAt(j);
     const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("gif") ? "gif" : "jpg";
-    return new File([arr], `zeroscript_${Date.now()}_${i}.${ext}`, { type: mime });
+    return new File([arr], `zerotalent_${Date.now()}_${i}.${ext}`, { type: mime });
   }
   const fileInputEl = () => {
     for (const inp of document.querySelectorAll('input[type="file"]')) {
