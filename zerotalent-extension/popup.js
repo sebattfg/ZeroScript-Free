@@ -25,7 +25,7 @@ function render(s) {
         : studioOff ? "Studio not connected · enable the MCP server in Studio"
         : "Bridge OK · open Roblox Studio")
     : "Bridge offline";
-  tools.textContent = s.connected ? `${s.tools || 0} tools available` : "Run bridge.py";
+  tools.textContent = s.connected ? `${s.tools || 0} tools available` : s.authRequired ? "Copy the token from the bridge terminal." : "Run bridge.py";
   servers.textContent = s.connected
     ? list.map((x) => `${x.alive ? "●" : "○"} ${x.id} (${x.alive ? x.tools + " tools" : "down"})`).join("\n")
     : "";
@@ -34,6 +34,20 @@ function render(s) {
 function refresh() {
   chrome.runtime.sendMessage({ type: "status" }, (s) => s && render(s));
 }
+
+document.getElementById("save-token").addEventListener("click", () => {
+  const input = document.getElementById("bridge-token");
+  const token = input.value.trim();
+  if (token.length < 32) {
+    document.getElementById("auth-help").textContent = "That token looks too short. Copy the full token from the bridge terminal.";
+    return;
+  }
+  chrome.storage.local.set({ ztBridgeToken: token }, () => {
+    input.value = "";
+    document.getElementById("auth-help").textContent = "Token saved. Reconnecting…";
+    chrome.runtime.sendMessage({ type: "reconnect" }, () => setTimeout(refresh, 700));
+  });
+});
 
 document.getElementById("reconnect").addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "reconnect" }, () => setTimeout(refresh, 600));
