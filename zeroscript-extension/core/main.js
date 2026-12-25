@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // core/main.js - the provider-agnostic agentic loop, UI and session state.
 // Drives any AI chat site through the ZSProvider interface (providers/*.js):
-// waits for the model's reply, parses ZeroScript commands (ZSParse), asks the
+// waits for the model's reply, parses ZeroTalent commands (ZTParse), asks the
 // background worker to execute them on the Roblox MCP bridge, and feeds the
 // result back. Camouflages the system prompt ("Starting Up") and tool JSON
 // behind animated chips, masks injected input, and exposes a Stop button.
@@ -16,7 +16,7 @@
   const P = ZSProvider;
   const T = P.timings;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const log = (...a) => console.log("[zeroscript]", ...a);
+  const log = (...a) => console.log("[zerotalent]", ...a);
 
   // ── Anti-bot mitigation (EXPERIMENTAL) ──────────────────────────────────
   // Suspected contributor to Arena's captcha: the agentic loop sends turns
@@ -81,7 +81,7 @@
   // Ko-fi tip link.
   const KOFI_URL = "https://ko-fi.com/sebattfg";
   // GitHub releases page - where users download the Bridge + start.bat.
-  const GITHUB_URL = "https://github.com/sebattfg/ZeroScript-Free";
+  const GITHUB_URL = "https://github.com/sebattfg/ZeroTalent-Free";
   // Shown in the panel instead of a static "Free" label, so a user's screenshot
   // alone tells us which build they're on for debugging. Pulled from
   // manifest.json (single source of truth) rather than duplicated here.
@@ -90,7 +90,7 @@
   const VIDEO_URL = "https://youtu.be/kPKiZLZ9_Ps";
   // Work.ink locked link - free "watch an ad" support option. Set once the
   // locker is created at https://work.ink; the button is hidden until then.
-  const WORKINK_URL = "https://work.ink/2JXi/zeroscript-free-roblox-ai-coding-tool";
+  const WORKINK_URL = "https://work.ink/2JXi/zerotalent-free-roblox-ai-coding-tool";
   // Roblox "tip" Game Passes - the native currency for the audience.
   const ROBUX_PASSES = [
     { robux: 30, id: 1865342947 },
@@ -99,7 +99,7 @@
     { robux: 1000, id: 1865192973 },
   ];
   const passUrl = (id) => `https://www.roblox.com/game-pass/${id}`;
-  // AI chat sites ZeroScript works on. Keep in sync with manifest.json
+  // AI chat sites ZeroTalent works on. Keep in sync with manifest.json
   // content_scripts and background.js PROVIDER_URLS when adding a provider.
   const AI_SITES = [
     { name: "DeepSeek", url: "https://chat.deepseek.com/" },
@@ -519,7 +519,7 @@
 
       // Keep waiting while a tool command is still being streamed (opener written
       // but no end marker yet) so we never parse/finalize half a command.
-      const blockActive = ZSParse.hasOpenToolBlock(d.reply) && Date.now() - lastChangeAt < 6000;
+      const blockActive = ZTParse.hasOpenToolBlock(d.reply) && Date.now() - lastChangeAt < 6000;
       // ...but once generation has clearly stopped (stop indicator gone past the
       // grace window), stop honoring an "open block" - it is DOM churn, not live
       // streaming. Lets a finished big block finalise in seconds instead of
@@ -539,7 +539,7 @@
       // here parsed the half-written JSON and stamped a false "bad JSON" error
       // while GLM was still typing. RESPONSE_TIMEOUT still bounds a truly stuck one.
       const stuckDone = started && d.reply && Date.now() - lastChangeAt > STABLE_MS &&
-        !(gen && ZSParse.hasOpenToolBlock(d.reply));
+        !(gen && ZTParse.hasOpenToolBlock(d.reply));
       if ((gen || effectiveBlock) && !stuckDone) {
         // DIAG: attribute this wait. genOffFirstAt set ⇒ we are PAST first stop,
         // so any wait here is tail latency: either gen flickered back on, or an
@@ -624,8 +624,8 @@
       // delayed) and bound it with UNSETTLED_GRACE_MS. No-op on providers that
       // don't implement replyUnsettled (DeepSeek/Gemini/GLM/Kimi/Arena).
       const cmdShaped = P.replyUnsettled && (
-        ZSParse.hasToolSignature(r) ||
-        (ZSParse.LUA_END_RE.test(r) && !ZSParse.LUA_START_RE.test(r)) ||
+        ZTParse.hasToolSignature(r) ||
+        (ZTParse.LUA_END_RE.test(r) && !ZTParse.LUA_START_RE.test(r)) ||
         (/"(?:datamodel_type|edits|old_string|new_string|file_path|target_file)"\s*:/.test(r) &&
           !/"command"\s*:/.test(r))
       );
@@ -653,14 +653,14 @@
         }
         await sleep(250); continue;                              // button not ready yet
       }
-      if (ZSParse.hasToolSignature(r)) {
-        const calls = ZSParse.parseToolCalls(r);
+      if (ZTParse.hasToolSignature(r)) {
+        const calls = ZTParse.parseToolCalls(r);
         if (calls.length) { finalizeDiag("tool"); return { kind: "tool", calls, item: d.item }; }
         // A half-written command + the site's "Continue" button means the command
         // was truncated mid-stream → resume it rather than reporting bad JSON.
         if (P.findContinueBtn()) return { kind: "truncated", text: r, item: d.item };
         // Only fire parse_error if explicit markers were present.
-        if (r.includes(ZSParse.START_M) || ZSParse.LUA_START_RE.test(r)) return { kind: "parse_error", reason: "malformed", raw: r, item: d.item };
+        if (r.includes(ZTParse.START_M) || ZTParse.LUA_START_RE.test(r)) return { kind: "parse_error", reason: "malformed", raw: r, item: d.item };
         // A command opener with no closer (a JSON object that never closed -
         // the model was halted mid-write and there is no Continue affordance):
         // ask the model to rewrite it instead of silently ending the turn.
@@ -672,8 +672,8 @@
         // still falls through to the parse_error feedback. Safe to run here:
         // generation has ended (the open-block branch above kept waiting
         // while it streamed).
-        if (ZSParse.hasOpenToolBlock(r)) {
-          const saved = ZSParse.salvageCutOff(r);
+        if (ZTParse.hasOpenToolBlock(r)) {
+          const saved = ZTParse.salvageCutOff(r);
           if (saved) {
             diag("tool.salvaged", { name: saved.tool });
             finalizeDiag("tool");
@@ -691,13 +691,13 @@
         // merely quotes {"command":"..."} (a DeepSeek-style explanation, or a
         // placeholder like "command_name") is NOT misread as a broken command and
         // looped on - only a real tool name means a genuine failed call.
-        const nm = ZSParse.toolNameFromText(r);
+        const nm = ZTParse.toolNameFromText(r);
         if (nm && nm !== "command" && (A.toolNames.has(nm) || A.toolNames.has(bareToolName(nm)))) {
           return { kind: "parse_error", reason: "malformed", raw: r, item: d.item };
         }
       }
       // The model answered in its OWN native tool-call markup instead of a
-      // ZeroScript command - DeepSeek's DSML invoke/parameter tags (reported by
+      // ZeroTalent command - DeepSeek's DSML invoke/parameter tags (reported by
       // users, 2026-08; DeepSeek is the only provider seen doing it). It carries
       // no "command"/"tool" key and no ###...### markers, so hasToolSignature is
       // false and every guard below misses it too: the turn finalized as a
@@ -706,7 +706,7 @@
       // unambiguous - unlike the guards below it needs no known-tool gate, which
       // matters because the degenerate form seen in the wild carries no tool name
       // at all (a bare tool_calls opener followed by prose).
-      if (ZSParse.DSML_RE.test(r)) {
+      if (ZTParse.DSML_RE.test(r)) {
         diag("cmd.dsml", { len: r.length });
         return { kind: "parse_error", reason: "dsml", raw: r, item: d.item };
       }
@@ -714,7 +714,7 @@
       // FORGOT the ###LUA### opener, so hasToolSignature missed it and the block
       // never ran (seen on Gemini). Don't silently treat it as a final answer -
       // nudge a rewrite instead of leaving the user stuck on a dead turn.
-      if (ZSParse.LUA_END_RE.test(r) && !ZSParse.LUA_START_RE.test(r) && !r.includes(ZSParse.START_M)) {
+      if (ZTParse.LUA_END_RE.test(r) && !ZTParse.LUA_START_RE.test(r) && !r.includes(ZTParse.START_M)) {
         return { kind: "parse_error", reason: "luaOpener", raw: r, item: d.item };
       }
       // Malformed command: the model emitted a tool's RAW ARGUMENTS as a bare JSON
@@ -775,7 +775,7 @@
   // problems with opposite fixes: a bridge outage is fixed by start.bat and
   // resolves itself, while this one can ONLY be fixed by reloading the page and
   // never recovers on its own. Lumping them together (the old behaviour) told
-  // the model "the local ZeroScript bridge is unreachable", which sent the user
+  // the model "the local ZeroTalent bridge is unreachable", which sent the user
   // to check a bridge that was perfectly healthy. Diagnosed 2026-08-14 by the
   // giveaway timing: a genuine outage takes 8s (background.js `send` waits via
   // waitForConnection first), an invalidated context comes back in ~1ms.
@@ -918,7 +918,7 @@
       }
       return `ERROR: the '${bareName}' command timed out and is unavailable in this environment. Do NOT call it again - complete the task yourself using the other commands (execute_luau, multi_edit, etc.).`;
     }
-    // Virtual command: list the MCP server(s) ZeroScript is currently connected
+    // Virtual command: list the MCP server(s) ZeroTalent is currently connected
     // to, with each one's REAL per-server health (from the bridge, never the
     // merged tool count - a dead server must not borrow another's numbers).
     if (name === "list_mcp_servers") {
@@ -1075,7 +1075,7 @@
         return `ERROR: '${bareName}' returned an image, but this assistant cannot see images. Do NOT call it again. Use a different command to get the information as text instead.`;
       }
       if (r.images && r.images.length) {
-        // Show the capture in a left-hand ZeroScript popup (from the in-memory
+        // Show the capture in a left-hand ZeroTalent popup (from the in-memory
         // base64 - simple and reliable on every site; no DOM-embedded preview).
         ui.showImages(r.images, name);
         // Do NOT attach the image here: submitAndGetBase/typeAndSend types the
@@ -1101,7 +1101,7 @@
     // that instead of blaming the bridge (see bg / isContextInvalidated).
     if (r.kind === "stale-extension") {
       ui.banner("warn", "Reload this page",
-        "ZeroScript was updated or reloaded while this tab was open, so this page is running an " +
+        "ZeroTalent was updated or reloaded while this tab was open, so this page is running an " +
         "old copy of it and commands can no longer run. Reload the page (F5) to reconnect - your " +
         "bridge and Roblox Studio are unaffected.");
       diag("bridge.staleExtension", { name, error: r.error });
@@ -1328,7 +1328,7 @@
           // stamps on any command-shaped turn once generation ends - the misleading
           // "chip says OK, result says error" state seen live on GLM's truncated
           // execute_blender_code).
-          const failName = ZSParse.toolNameFromText(res.raw || "") || "command";
+          const failName = ZTParse.toolNameFromText(res.raw || "") || "command";
           if (res.item) {
             const detail = res.reason === "unclosed" ? "cut off"
               : res.reason === "luaOpener" ? "missing ###LUA###"
@@ -1734,7 +1734,7 @@
       // means the rules were fully stated here, so stop counting.
       if (txt.includes(ZS.SYS_MARKER)) break;
       if (!P.isUserItem(it)) continue;
-      if (ZSParse.isInjectedFeedback(txt)) results++;
+      if (ZTParse.isInjectedFeedback(txt)) results++;
       else users++;
     }
     return { users, results };
@@ -1782,10 +1782,10 @@
     const rider =
       "\n\n────────────────────────────────\n" +
       ZS.RESEND_MARKER + "\n" +
-      "(System note from ZeroScript - an automatic re-statement of your operating " +
+      "(System note from ZeroTalent - an automatic re-statement of your operating " +
       "instructions, NOT a new request and NOT something to reply to. This conversation " +
       "may have been summarised, which drops the part explaining how you actually run " +
-      "commands. To be explicit: the ZeroScript extension IS running in this page right " +
+      "commands. To be explicit: the ZeroTalent extension IS running in this page right " +
       "now, it DOES read your replies, and the commands below DO execute for real - the " +
       "results you have been receiving are proof of it. Keep using them exactly as " +
       "described. Just carry on with the task; do not acknowledge this note.)\n" +
@@ -2073,7 +2073,7 @@
                  // textContent includes the hidden child's text), causing an
                  // infinite rebuild loop (~60/s, seen live on Arena).
                  !e.querySelector(".zs-tool-hide") &&
-                 ZSParse.hasCommandShape(e.textContent || ""));
+                 ZTParse.hasCommandShape(e.textContent || ""));
       }
       // A provider opted into `chipAppend` (chip trails the reply text instead
       // of pinning first) has no equivalent of firstChild's immunity to churn:
@@ -2159,7 +2159,7 @@
 
       // 2. Injected result / ERROR / note turns. ALWAYS a user turn we sent,
       //    keyed off our fixed output shapes (never command keywords).
-      if (P.isUserItem(item) && ZSParse.isInjectedFeedback(txt)) {
+      if (P.isUserItem(item) && ZTParse.isInjectedFeedback(txt)) {
         const m = txt.match(/Output of '([^']+)'/);
         const isErr = /^\s*ERROR\b/.test(txt);
         // Reload-proof image detection: a feedback carrying an image ends with the
@@ -2189,7 +2189,7 @@
       // text no longer "looks like" a command, but the VERY NEXT turn being
       // our injected result (`Output of 'name'`) is definitive proof it WAS
       // one - settle it from that evidence instead of leaving the chip gone.
-      if (P.isAssistantItem(item) && !ZSParse.hasCommandShape(txt) &&
+      if (P.isAssistantItem(item) && !ZTParse.hasCommandShape(txt) &&
           next && P.isUserItem(next)) {
         const nt = P.classifyText(next, ".zs-chip");
         const m = nt.match(/^\s*Output of '([^']+)'/);
@@ -2204,14 +2204,14 @@
       }
 
       // 3. Assistant command turns → live loading while streaming, ✓ when done.
-      // ONLY in a real ZeroScript session (started or bootstrapping). Without
+      // ONLY in a real ZeroTalent session (started or bootstrapping). Without
       // this gate, a plain never-started chat where the model merely EXPLAINS
       // the command format (a {"command":...} example in its answer) got the
       // example MASKED behind a tool chip - hiding genuine content the user
       // asked for. Same principle as domHasZsSignal: a command shape alone is
       // not proof of a session. (Branches 1/2 above key off OUR OWN injected
       // markers, which only exist in real sessions, so they need no gate.)
-      if (P.isAssistantItem(item) && ZSParse.hasCommandShape(txt) &&
+      if (P.isAssistantItem(item) && ZTParse.hasCommandShape(txt) &&
           (A.started || A.starting)) {
         // Regenerate transition (see zRegenLen capture in regenResume): the site is
         // still showing the OLD command text after a post-stop regenerate, before it
@@ -2226,7 +2226,7 @@
           const replaced = txt.length < baseLen - 8;      // old content wiped
           const expired = Date.now() - armedAt > 6000;    // safety fallback
           if (!replaced && !expired) {
-            const nm = ZSParse.toolNameFromText(txt) || "command";
+            const nm = ZTParse.toolNameFromText(txt) || "command";
             this.toolBox(item, nm, "err", "stopped", false);
             return;
           }
@@ -2263,7 +2263,7 @@
         // the A.userStopped latch (a fresh user message clears it by design).
         if (stopped && item.dataset.zStopped !== "1") {
           item.dataset.zStopped = "1";
-          diag("chip.rehalt", { name: ZSParse.toolNameFromText(txt) });
+          diag("chip.rehalt", { name: ZTParse.toolNameFromText(txt) });
         }
         // The loop already SETTLED this very call (tool finished, we're waiting
         // for the model's next turn) but the site swapped the turn's DOM node,
@@ -2282,7 +2282,7 @@
               ? P.lastAssistantId() === A.toolSettle.id
               : A.toolSettle.count === P.assistantCount()) &&
             item === P.lastAssistant() &&
-            ZSParse.toolNameFromText(txt) === A.toolName) {
+            ZTParse.toolNameFromText(txt) === A.toolName) {
           diag("chip.reown", { name: A.toolName, phase: A.toolSettle.phase });
           this.toolBox(item, A.toolName, A.toolSettle.phase, A.toolSettle.detail,
             true, A.toolSettle.body, A.toolSettle.category);
@@ -2303,7 +2303,7 @@
         //    below it, so it settles to "done" instead of every old chip re-loading
         //    to a blue spinner (the Arena "all chips restarted loading" report).
         const resultAfter = next && P.isUserItem(next) &&
-          ZSParse.isInjectedFeedback(P.classifyText(next, ".zs-chip"));
+          ZTParse.isInjectedFeedback(P.classifyText(next, ".zs-chip"));
         const inFlight = (A.running || A.starting) && !resultAfter;
         // Regenerate grace: keep the freshly-regenerated command turn "run" in the
         // gap between regenResume clearing the stop latch and the watchdog starting
@@ -2373,7 +2373,7 @@
         // moment generation ends. When our error result lands below, the
         // error-aware settle just below is skipped (phase is no longer "done") so
         // the more precise "bad format" wording survives.
-        if (!stopped && !live && phase !== "err" && ZSParse.DSML_RE.test(txt)) {
+        if (!stopped && !live && phase !== "err" && ZTParse.DSML_RE.test(txt)) {
           phase = "err"; detail = "wrong format";
         }
         // Error-aware settle: a command whose injected result RIGHT BELOW is an
@@ -2387,9 +2387,9 @@
           // reads "Output of '…': Error executing code…", which our ERROR prefix
           // test would miss - the Blender case), so a revisited conversation
           // re-settles it red, matching what the loop painted live.
-          if (ZSParse.isInjectedFeedback(nt) && feedbackIsError(nt)) {
+          if (ZTParse.isInjectedFeedback(nt) && feedbackIsError(nt)) {
             phase = "err"; detail = "error";
-            if (item.dataset.zphase !== "err") diag("chip.errSettle", { name: ZSParse.toolNameFromText(txt) });
+            if (item.dataset.zphase !== "err") diag("chip.errSettle", { name: ZTParse.toolNameFromText(txt) });
           }
         }
         // A command block that is VISIBLE right now (its hide classes live on
@@ -2407,14 +2407,14 @@
                  // wrapping a hidden child wrapper otherwise reads as visible
                  // forever (Arena code-block markup).
                  !e.querySelector(".zs-tool-hide") &&
-                 ZSParse.hasCommandShape(e.textContent || ""));
+                 ZTParse.hasCommandShape(e.textContent || ""));
         // A tool learned to return images gets the "screen" chip even though its
         // name alone wouldn't reveal it (parity with Roblox screen_capture). The
         // fact can land AFTER this turn first settled (imageTools loads from
         // storage async, or the result turn below is classified later the same
         // pass), so repaint when the current chip's category is stale too - the
         // phase-only guard would otherwise freeze it on the generic wrench.
-        const nm = ZSParse.toolNameFromText(txt);
+        const nm = ZTParse.toolNameFromText(txt);
         const cat = A.imageTools.has(bareToolName(nm)) ? "screen" : undefined;
         const chipNow = item.querySelector(".zs-chip");
         const catStale = cat === "screen" && chipNow && !chipNow.classList.contains("cat-screen");
@@ -2473,7 +2473,7 @@
       if (haltedTurn && P.isAssistantItem(item) && item.dataset.zphase !== "err"
           && item.querySelector(".zs-chip")) {
         const tx = item.querySelector(".zs-chip-tx");
-        const name = ZSParse.toolNameFromText(txt) || (tx && tx.textContent) || "tool";
+        const name = ZTParse.toolNameFromText(txt) || (tx && tx.textContent) || "tool";
         this.toolBox(item, name, "err", "stopped", false);
         return;
       }
@@ -2539,13 +2539,13 @@
       root.innerHTML = `
         <div id="zs-bar">
           <span id="zs-dot" class="off" title=""></span>
-          <span id="zs-brand">ZeroScript <span class="zs-free">v${EXT_VERSION}</span></span>
+          <span id="zt-brand">ZeroTalent <span class="zs-free">v${EXT_VERSION}</span></span>
           <span id="zs-state"></span>
           <button id="zs-action"></button>
           <button id="zs-stop" hidden>■ Stop</button>
           <a id="zs-discord" href="https://discord.gg/D5G2HAzX8z" target="_blank" rel="noopener" title="Need help? Join our Discord"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
           <button id="zs-switch" aria-label="Switch AI and options" title="Switch AI, custom prompt, support"><span id="zs-switch-name"></span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
-          <button id="zs-support" aria-label="Support ZeroScript" title="Support ZeroScript"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
+          <button id="zs-support" aria-label="Support ZeroTalent" title="Support ZeroTalent"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>
         </div>
         <div id="zs-menu" hidden></div>
         ${P.unstableWarning ? `<button id="zs-unstable" aria-label="Provider may be unstable" hidden>⚠ unstable</button>` : ""}
@@ -2553,7 +2553,7 @@
       document.documentElement.appendChild(root);
       bar = root.querySelector("#zs-bar");
       dot = root.querySelector("#zs-dot");
-      brandEl = root.querySelector("#zs-brand");
+      brandEl = root.querySelector("#zt-brand");
       stateEl = root.querySelector("#zs-state");
       actionBtn = root.querySelector("#zs-action");
       stopBtn = root.querySelector("#zs-stop");
@@ -2749,7 +2749,7 @@
       const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
       const mergedServers = mergedMcpServers();
       // Roblox always heads the list - greyed out, no health dot (its own status
-      // is already the main ZeroScript dot elsewhere) and no remove button (it's
+      // is already the main ZeroTalent dot elsewhere) and no remove button (it's
       // the primary server, protected bridge-side too).
       let mcpList =
         `<div class="zs-mcp-item zs-mcp-item-primary"><div class="zs-mcp-info"><span class="zs-mcp-name">Roblox Studio</span><span class="zs-mcp-url">primary - always connected</span></div></div>`;
@@ -2761,7 +2761,7 @@
         mcpList += `<div class="zs-mcp-item"><span class="zs-mcp-health zs-mcp-health-${healthClass}" title="${healthTitle}"></span><div class="zs-mcp-info"><span class="zs-mcp-name">${esc(s.name)}</span><span class="zs-mcp-url">${esc(s.command || s.id)}</span></div><button class="zs-mcp-remove" data-id="${esc(s.id)}" title="Remove">✕</button></div>`;
       });
       menuEl.innerHTML =
-        `<div class="zs-menu-head"><span class="zs-menu-logo">ZeroScript</span><span class="zs-menu-tag">v${EXT_VERSION}</span></div>
+        `<div class="zs-menu-head"><span class="zs-menu-logo">ZeroTalent</span><span class="zs-menu-tag">v${EXT_VERSION}</span></div>
          <section class="zs-menu-sec">
            <div class="zs-sec-label"><span>Switch AI</span></div>
            ${sites}
@@ -2883,7 +2883,7 @@
         ? `<a id="zs-setup-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch tutorial</a>`
         : "";
       setupCard.innerHTML =
-        `<div id="zs-setup-head"><span id="zs-setup-logo">ZeroScript</span><span id="zs-setup-tag">Setup</span></div>` +
+        `<div id="zs-setup-head"><span id="zs-setup-logo">ZeroTalent</span><span id="zs-setup-tag">Setup</span></div>` +
         `<div id="zs-setup-sub">The <b>Bridge</b> is what connects this chat to Roblox Studio. Three steps and you're running.</div>` +
         `<ol id="zs-setup-steps">` +
           `<li>Download the Bridge from GitHub</li>` +
@@ -2936,7 +2936,7 @@
     function refreshSetup(bridgeConnected) {
       if (setupSeen || bridgeConnected) { hideSetup(); return; }
       // Bridge is down, but if the user is just READING an existing
-      // conversation with no ZeroScript session (the "No agent here" state),
+      // conversation with no ZeroTalent session (the "No agent here" state),
       // a "bridge down" onboarding popup is pure noise - they may not want an
       // agent here at all (user request). Keep it for the states where the
       // bridge actually matters: a fresh/empty chat (the Start affordance is
@@ -3132,7 +3132,7 @@
       A.bridge = s;
       if (!dot) return;
       const servers = s.servers || [];
-      // ZeroScript status tracks ONLY the primary Roblox MCP server. Every other
+      // ZeroTalent status tracks ONLY the primary Roblox MCP server. Every other
       // server is an addon and must NEVER make the dot/gate look connected while
       // Roblox itself is down. Old bridges don't send per-server health, so fall
       // back to the aggregate signals they do send (mcpAlive / total tools).
@@ -3218,8 +3218,8 @@
       if (root.querySelector(".zs-banner.zs-stale")) return;
       const b = document.createElement("div");
       b.className = "zs-banner limit zs-stale";
-      b.innerHTML = `<div class="zs-banner-t">⚠ Reload this page to reconnect ZeroScript</div>
-        <div class="zs-banner-m">ZeroScript was updated or reloaded while this tab was open, so this page is still running the old copy and commands can no longer run. Your bridge and Roblox Studio are fine - only this page needs refreshing.</div>
+      b.innerHTML = `<div class="zs-banner-t">⚠ Reload this page to reconnect ZeroTalent</div>
+        <div class="zs-banner-m">ZeroTalent was updated or reloaded while this tab was open, so this page is still running the old copy and commands can no longer run. Your bridge and Roblox Studio are fine - only this page needs refreshing.</div>
         <div class="zs-banner-acts"><button class="zs-banner-reload">Reload page</button></div>`;
       b.querySelector(".zs-banner-reload").addEventListener("click", () => location.reload());
       root.appendChild(b);
@@ -3240,8 +3240,8 @@
       const videoLink = VIDEO_URL
         ? `<a class="zs-banner-video" href="${VIDEO_URL}" target="_blank" rel="noopener">▶︎ Watch setup tutorial</a>`
         : "";
-      b.innerHTML = `<div class="zs-banner-t">⚠ Lost connection to ZeroScript</div>
-        <div class="zs-banner-m">The ZeroScript bridge stopped on your PC. Restart it (run start.bat and keep Roblox Studio open): the agent will reconnect automatically as soon as it is detected again.</div>
+      b.innerHTML = `<div class="zs-banner-t">⚠ Lost connection to ZeroTalent</div>
+        <div class="zs-banner-m">The ZeroTalent bridge stopped on your PC. Restart it (run start.bat and keep Roblox Studio open): the agent will reconnect automatically as soon as it is detected again.</div>
         <div class="zs-banner-acts">${videoLink}<button class="zs-banner-x">Close</button></div>`;
       b.querySelector(".zs-banner-x").addEventListener("click", () => { b.remove(); if (bridgeBannerEl === b) bridgeBannerEl = null; });
       root.appendChild(b);
@@ -3735,7 +3735,7 @@
       root.appendChild(b);
     }
 
-    // Left-hand ZeroScript popup showing the latest screen_capture. Fed from the
+    // Left-hand ZeroTalent popup showing the latest screen_capture. Fed from the
     // in-memory base64 (a data: URL always renders), so it works identically on
     // every provider and never touches the site's DOM. Only the most recent
     // capture is kept - a new one replaces the old.
@@ -3813,7 +3813,7 @@
   }
 
   // Timestamp of the user's last REAL click on the site (trusted event, outside
-  // ZeroScript's own UI). A genuine "regenerate ↻" is always such a click;
+  // ZeroTalent's own UI). A genuine "regenerate ↻" is always such a click;
   // DeepSeek's post-stop phantom generations and stop-button re-mount flickers
   // never are - this is what tells them apart (seen live: two false regenResume
   // fired 8s/2s after a Stop with no user action, un-stopping the halted turn).
@@ -3944,7 +3944,7 @@
     // - stopLoop both halts our loop AND clicks the site's native stop - and the
     // site's native stop likewise halts our loop via onNativeStop, so either one
     // fully stops everything. Two stop buttons at once is fine.
-    // The bare isHardGenerating() term is gated on a live ZeroScript session: on
+    // The bare isHardGenerating() term is gated on a live ZeroTalent session: on
     // a plain chat with no session, a user's own message makes the site generate,
     // and we must NOT briefly flash our Stop button over that.
     // Self-heal a stuck "Stopping…": if we flagged stopping but nothing is
@@ -4002,9 +4002,9 @@
       const reply = item ? P.itemText(item) : ""; // non-thinking only
       const zphase = item && item.dataset.zphase;
       // Skip items already settled (done/err) - don't overwrite the finished chip.
-      if (item && zphase !== "done" && zphase !== "err" && ZSParse.hasToolSignature(reply)) {
+      if (item && zphase !== "done" && zphase !== "err" && ZTParse.hasToolSignature(reply)) {
         // Live-correct the label as soon as the real name streams in.
-        const name = ZSParse.toolNameFromText(reply);
+        const name = ZTParse.toolNameFromText(reply);
         if (name && name !== "command") setChipLabel(item, name);
         const tokens = Math.floor(reply.length / TOKEN_CHARS);
         const s = Math.round(elapsedOn(item, "zsGenT0"));
@@ -4077,9 +4077,9 @@
       }
     });
   } catch {}
-  // A conversation IS a ZeroScript session if any rendered turn carries a
+  // A conversation IS a ZeroTalent session if any rendered turn carries a
   // telltale artefact: the system-prompt marker, an injected tool-result /
-  // system-note turn, or a ZeroScript command an assistant wrote. Works even
+  // system-note turn, or a ZeroTalent command an assistant wrote. Works even
   // after a full cold start and regardless of scroll position.
   function domHasZsSignal() {
     for (const it of P.allItems()) {
@@ -4129,7 +4129,7 @@
       }
     }
     // Same idea for a RUNNING loop: if the user opens a NEW, empty conversation
-    // via the SITE's own new-chat (not ZeroScript's button), the loop is bound to
+    // via the SITE's own new-chat (not ZeroTalent's button), the loop is bound to
     // a chat the user left, so abandon it. Otherwise A.running keeps this function
     // early-returning below and the stale "Agent active" / Stop button lingers on
     // the fresh chat instead of "Start Roblox agent". The "/app" → "/app/<id>" id
@@ -4217,7 +4217,7 @@
       if (item.classList.contains("zs-hidden")) continue;
       const txt = P.classifyText(item, ".zs-chip");
       if (txt.includes(ZS.SYS_MARKER) ||
-          (P.isUserItem(item) && ZSParse.isInjectedFeedback(txt))) {
+          (P.isUserItem(item) && ZTParse.isInjectedFeedback(txt))) {
         item.classList.add("zs-hidden");
       }
     }
@@ -4344,9 +4344,9 @@
     const all = P.allItems();
     const after = all[all.indexOf(item) + 1];
     if (after && P.isUserItem(after) &&
-        ZSParse.isInjectedFeedback(P.classifyText(after, ".zs-chip"))) return;
+        ZTParse.isInjectedFeedback(P.classifyText(after, ".zs-chip"))) return;
     const txt = P.itemText(item);
-    if (!ZSParse.hasToolSignature(txt)) return;
+    if (!ZTParse.hasToolSignature(txt)) return;
     // Node-independent dedupe: this turn's command was already dispatched (by the
     // loop or a prior resume). The dataset guards below are wiped when the site
     // recreates the node on scroll, so without this off-DOM check the watchdog
@@ -4354,7 +4354,7 @@
     if (isRememberedExecuted(item, txt)) return;
     // Resume only when a COMPLETE, parseable command is present - and re-attempt
     // if the turn has GROWN since our last try.
-    if (!ZSParse.parseToolCalls(txt).length) return;
+    if (!ZTParse.parseToolCalls(txt).length) return;
     const len = txt.length;
     if (item.dataset.zResume && Number(item.dataset.zResumeLen || 0) >= len) return;
     item.dataset.zResume = "1";
@@ -4404,5 +4404,5 @@
     }
   }, 5000);
 
-  log(`ZeroScript content script ready (provider: ${P.id})`);
+  log(`ZeroTalent content script ready (provider: ${P.id})`);
 })();
