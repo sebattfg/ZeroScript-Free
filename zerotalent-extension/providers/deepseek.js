@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // providers/deepseek.js - the DeepSeek (chat.deepseek.com) provider.
 // EVERYTHING that knows DeepSeek's DOM, quirks, and UI strings lives here; the
-// core (core/main.js) only ever talks to the ZSProvider interface this file
+// core (core/main.js) only ever talks to the ZTProvider interface this file
 // exports. To support another AI site, write a sibling file exporting the same
 // interface and list it (instead of this one) in the manifest's content_scripts.
 //
@@ -19,7 +19,7 @@
 //    REASONING phase there is NO stop button / spinner at all - only text growth
 //    says "still alive".
 // eslint-disable-next-line no-unused-vars
-const ZSProvider = (() => {
+const ZTProvider = (() => {
   "use strict";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let diag = () => {}; // injected by core via init()
@@ -137,14 +137,14 @@ const ZSProvider = (() => {
   const assistantCount = () => assistantItems().length;
   const userCount = () => allItems().filter(isUserItem).length;
   // Scope to the SITE's composer only: never match ZeroTalent's own injected
-  // UI (e.g. the settings textarea #zs-set-text in #zs-root). Otherwise on the
+  // UI (e.g. the settings textarea #zt-set-text in #zt-root). Otherwise on the
   // login/OAuth pages - which have no site textarea - getEditor() would return
   // our own panel's textarea, defeating the "not on a chat page" guard in the
   // send hooks and letting them swallow the DeepSeek "Log in" click (which is
   // itself a .ds-button--primary, the same selector as the send button).
   const getEditor = () => {
     const site = [...document.querySelectorAll(S.editor)].filter(
-      (e) => !e.closest("#zs-root")
+      (e) => !e.closest("#zt-root")
     );
     // Prefer the bottom composer over the inline message-EDIT box. When the user
     // edits a turn, DeepSeek mounts a bordered .ds-textarea up in the turn list;
@@ -167,12 +167,12 @@ const ZSProvider = (() => {
     const ed = getEditor();
     if (!ed) return;
     if (on) {
-      if (!ed.dataset.zsPlaceholder) ed.dataset.zsPlaceholder = ed.getAttribute("placeholder") || "";
+      if (!ed.dataset.ztPlaceholder) ed.dataset.ztPlaceholder = ed.getAttribute("placeholder") || "";
       ed.setAttribute("readonly", "");
       ed.setAttribute("placeholder", "⏳ Agent working… please wait");
     } else {
       ed.removeAttribute("readonly");
-      if (ed.dataset.zsPlaceholder != null) ed.setAttribute("placeholder", ed.dataset.zsPlaceholder);
+      if (ed.dataset.ztPlaceholder != null) ed.setAttribute("placeholder", ed.dataset.ztPlaceholder);
     }
   }
 
@@ -261,7 +261,7 @@ const ZSProvider = (() => {
     // Insert before the first REAL child (skip our own bar if already mounted,
     // otherwise we'd try to insert the bar before itself every frame).
     let before = box.firstElementChild;
-    if (before && before.id === "zs-bar") before = before.nextElementSibling;
+    if (before && before.id === "zt-bar") before = before.nextElementSibling;
     return { parent: box, before, inside: true }; // lives INSIDE the input box
   }
 
@@ -461,7 +461,7 @@ const ZSProvider = (() => {
     const think = item.querySelector(S.thinking);
     const thinkTxt = think ? think.textContent || "" : "";
     const replyTxt = [...item.querySelectorAll(S.markdown)]
-      .filter((m) => !m.closest(S.thinking) && !m.closest(".zs-chip"))
+      .filter((m) => !m.closest(S.thinking) && !m.closest(".zt-chip"))
       .map((m) => m.textContent)
       .join("");
     return thinkTxt + "\n" + replyTxt;
@@ -496,7 +496,7 @@ const ZSProvider = (() => {
     const thinkTxt = think ? (think.textContent || "") : "";
     if (!thinkTxt.trim().length) return false; // not reasoning
     const replyLen = [...item.querySelectorAll(S.markdown)]
-      .filter((m) => !m.closest(S.thinking) && !m.closest(".zs-chip"))
+      .filter((m) => !m.closest(S.thinking) && !m.closest(".zt-chip"))
       .reduce((n, m) => n + (m.textContent || "").length, 0);
     if (replyLen !== 0) return false; // already answering
     if (turnHalted(item)) return false; // halted (manual / forced stop)
@@ -581,7 +581,7 @@ const ZSProvider = (() => {
       if (!it) return { th: 0, rp: 0 };
       const th = it.querySelector(S.thinking);
       const rp = [...it.querySelectorAll(S.markdown)]
-        .filter((m) => !m.closest(S.thinking) && !m.closest(".zs-chip"))
+        .filter((m) => !m.closest(S.thinking) && !m.closest(".zt-chip"))
         .reduce((n, m) => n + (m.textContent || "").length, 0);
       return { th: th ? (th.textContent || "").trim().length : 0, rp };
     } catch { return {}; }
@@ -942,7 +942,7 @@ const ZSProvider = (() => {
           let hide = kids[k];
           const wrap = hide.closest("[class*='code'], .md-code-block");
           if (wrap && container.contains(wrap) && wrap !== container) hide = wrap;
-          hide.classList.add("zs-tool-hide");
+          hide.classList.add("zt-tool-hide");
           if (!ref && hide.parentElement) { parent = hide.parentElement; ref = hide; }
         }
         i = runEnd + 1;
@@ -970,9 +970,9 @@ const ZSProvider = (() => {
     init({ diag: d } = {}) {
       if (d) diag = d;
       // Version beacon: stamp the loaded build onto <html> so a reload can be
-      // confirmed from the page (read document.documentElement.dataset.zsDsVer).
+      // confirmed from the page (read document.documentElement.dataset.ztDsVer).
       // BUMP DS_VER on meaningful deepseek.js changes worth verifying live.
-      try { document.documentElement.setAttribute("data-zs-ds-ver", "2026-09_unified-model"); } catch {}
+      try { document.documentElement.setAttribute("data-zt-ds-ver", "2026-09_unified-model"); } catch {}
     },
     // turns
     allItems, isUserItem, isAssistantItem, itemText, classifyText,
