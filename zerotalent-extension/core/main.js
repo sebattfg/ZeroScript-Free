@@ -391,7 +391,7 @@
     // the exact moment the watcher finalizes - the turn then ended as
     // kind:"empty" even though a (possibly cut-off) command was sitting there a
     // tick earlier, leaving a DEAD turn: no parse_error feedback, and the
-    // autoResume dedupe (zResume) blocks any later retry (validated live on a
+    // autoResume dedupe (ztResume) blocks any later retry (validated live on a
     // Qwen post-stop regenerate, 2026-07). Classify on this fallback instead of
     // declaring empty. Reset whenever the turn NODE changes so a new turn can
     // never inherit the previous turn's text.
@@ -462,7 +462,7 @@
       // carry, so curTok stayed null, `started` never latched, and the loop
       // sat in the pre-start branch for the full 60s before ending "empty" -
       // the regenerated command (complete in the net tap) was never run and
-      // zResume then blocked any retry (validated live via empty.why, 2026-07).
+      // ztResume then blocked any retry (validated live via empty.why, 2026-07).
       // Fall back to the count test instead, exactly as for a provider with no
       // lastAssistantId at all.
       const newReply = (curTok !== undefined && curTok !== null)
@@ -1389,7 +1389,7 @@
           A.toolArg = argSummary(call);
           // Record this turn as dispatched OFF the DOM so the auto-resume
           // watchdog never re-fires it after a scroll re-render wipes the node's
-          // zloop/zResume markers (see the `executed` map).
+          // zloop/ztResume markers (see the `executed` map).
           rememberExecuted(res.item);
           diag("tool.start", { name: call.tool });
           const feedback = await runTool(call);
@@ -1400,7 +1400,7 @@
             // stuck loading forever, and MARK the turn so the sweep classifier
             // never repaints it ✓ done once generation ends (the real cause of a
             // stopped call still going green a moment later).
-            if (res.item) { res.item.dataset.zStopped = "1"; rememberHalted(res.item); }
+            if (res.item) { res.item.dataset.ztStopped = "1"; rememberHalted(res.item); }
             decorate.toolBox(res.item, call.tool, "err", "stopped", true, "", category);
             break;
           }
@@ -1510,7 +1510,7 @@
   //
   // The dataset marker alone is NOT enough: sites re-render the whole history
   // when the next user message lands (seen live on DeepSeek), replacing the
-  // halted turn's node and wiping dataset.zStopped - and since a fresh user
+  // halted turn's node and wiping dataset.ztStopped - and since a fresh user
   // message also clears the A.userStopped latch by design, nothing said
   // "stopped" anymore and the chip went ✓ green. So halted turns are ALSO
   // remembered here, keyed independently of the DOM node (conversation +
@@ -1560,13 +1560,13 @@
   function markStoppedTurn() {
     const it = P.lastAssistant();
     if (!it) return;
-    it.dataset.zStopped = "1";
+    it.dataset.ztStopped = "1";
     rememberHalted(it);
   }
 
   // Off-DOM record of assistant turns whose command has ALREADY been dispatched
   // (by the normal loop OR the auto-resume watchdog). The dataset markers that
-  // dedupe re-execution (zResume / zloop) live on the DOM NODE - but sites
+  // dedupe re-execution (ztResume / zloop) live on the DOM NODE - but sites
   // virtualize long conversations, so scrolling up DESTROYS and RECREATES a
   // turn's node, wiping those markers. The fresh node then looks un-run, and the
   // watchdog can re-fire the turn's tool with no live generation at all (the
@@ -1622,7 +1622,7 @@
     // seconds after the user pressed Stop. Settle it to the stopped state right
     // now; the loop's own settle on resolve is idempotent.
     if (A.toolRunning && A.toolItem) {
-      A.toolItem.dataset.zStopped = "1";
+      A.toolItem.dataset.ztStopped = "1";
       rememberHalted(A.toolItem);
       decorate.toolBox(A.toolItem, A.toolName, "err", "stopped", true, "", ZT.toolCategory(A.toolName));
     }
@@ -1953,11 +1953,11 @@
     item.classList.remove("zt-hidden");
     item.querySelectorAll(".zt-tool-hide").forEach((e) => e.classList.remove("zt-tool-hide"));
     item.querySelectorAll(".zt-cmd-mask").forEach((e) => e.classList.remove("zt-cmd-mask"));
-    delete item.dataset.zs;
-    delete item.dataset.zsig;
-    delete item.dataset.zphase;
-    delete item.dataset.zStopped;
-    delete item.dataset.zRegenLen;
+    delete item.dataset.zt;
+    delete item.dataset.ztig;
+    delete item.dataset.ztPhase;
+    delete item.dataset.ztStopped;
+    delete item.dataset.ztRegenLen;
     delete item.dataset.zRegenAt;
     delete item.__ztChip;
   }
@@ -2041,7 +2041,7 @@
           item.insertBefore(chip, item.firstChild);
         }
       }
-      item.dataset.zs = cls || "1";
+      item.dataset.zt = cls || "1";
       // Remember the exact opts so a chip wiped by a site re-render can be
       // rebuilt identically (see ensureOwnedChip / the chipGone guards).
       item.__ztChip = { ...opts };
@@ -2099,9 +2099,9 @@
       if (!item) return;
       // Tracker: every phase TRANSITION of a command chip, with who drove it.
       // "loop" = the agentic loop (authoritative), "sweep" = DOM classification.
-      if (item.dataset.zphase !== phase) {
+      if (item.dataset.ztPhase !== phase) {
         diag("chip.phase", {
-          name, from: item.dataset.zphase || "(new)", to: phase,
+          name, from: item.dataset.ztPhase || "(new)", to: phase,
           by: owned ? "loop" : "sweep", detail: detail || "",
         });
       }
@@ -2110,7 +2110,7 @@
         label: name, detail: detail || "", body: body || "",
         category: category || ZT.toolCategory(name), phase, cls,
       });
-      item.dataset.zphase = phase;
+      item.dataset.ztPhase = phase;
       if (owned) item.dataset.zloop = "1";
     },
 
@@ -2131,7 +2131,7 @@
       //     "Starting Up" gear - which reads as if the agent restarted, exactly
       //     the confusion Seb reported. Never animated: nothing is starting.
       if (txt.includes(ZT.RESEND_MARKER)) {
-        if (item.dataset.zs !== "resend" || chipGone) {
+        if (item.dataset.zt !== "resend" || chipGone) {
           // The rider travels ON a tool result, so this one turn is both things.
           // Name the tool in the detail rather than dropping it - otherwise that
           // result is the only one in the conversation with no visible outcome.
@@ -2141,8 +2141,8 @@
             detail: m ? `with ${m[1]} result` : "",
             category: "remind", phase: "remind", cls: "sys", whole: true,
           });
-          item.dataset.zs = "resend";
-          item.dataset.zphase = "remind";
+          item.dataset.zt = "resend";
+          item.dataset.ztPhase = "remind";
         }
         return;
       }
@@ -2150,9 +2150,9 @@
       // 1. System-prompt bootstrap turn → animated while starting, gear when done.
       if (txt.includes(ZT.SYS_MARKER)) {
         const phase = A.starting ? "run" : "sys";
-        if (item.dataset.zs !== "sys" || item.dataset.zphase !== phase || chipGone) {
+        if (item.dataset.zt !== "sys" || item.dataset.ztPhase !== phase || chipGone) {
           this.chip(item, { label: "Starting Up", category: "tool", phase, cls: "sys", whole: true });
-          item.dataset.zphase = phase;
+          item.dataset.ztPhase = phase;
         }
         return;
       }
@@ -2168,14 +2168,14 @@
         const hasImg = !isErr && IMAGE_FEEDBACK_RE.test(txt);
         if (hasImg && m) rememberImageTool(m[1]);
         const sig = (m ? m[1] : "note") + "|" + (isErr ? "err" : hasImg ? "img" : "result");
-        if (item.dataset.zsig !== sig || !item.classList.contains("zt-hidden") || chipGone) {
+        if (item.dataset.ztig !== sig || !item.classList.contains("zt-hidden") || chipGone) {
           this.chip(item, {
             label: m ? `${m[1]} · result` : "result",
             category: hasImg ? "screen" : m ? ZT.toolCategory(m[1]) : "tool",
             body: txt, phase: isErr ? "err" : "result",
             cls: isErr ? "err" : "result", whole: true,
           });
-          item.dataset.zsig = sig;
+          item.dataset.ztig = sig;
         }
         return;
       }
@@ -2196,7 +2196,7 @@
         if (m) {
           const isErr = /^\s*ERROR\b/.test(nt);
           const phase = isErr ? "err" : "done";
-          if (item.dataset.zphase !== phase || chipGone) {
+          if (item.dataset.ztPhase !== phase || chipGone) {
             this.toolBox(item, m[1], phase, "", false);
           }
           return;
@@ -2213,15 +2213,15 @@
       // markers, which only exist in real sessions, so they need no gate.)
       if (P.isAssistantItem(item) && ZTParse.hasCommandShape(txt) &&
           (A.started || A.starting)) {
-        // Regenerate transition (see zRegenLen capture in regenResume): the site is
+        // Regenerate transition (see ztRegenLen capture in regenResume): the site is
         // still showing the OLD command text after a post-stop regenerate, before it
         // wipes and re-streams. Keep the coherent red "stopped" look instead of
         // re-animating the stale old call as a fresh "run" spinner. Clears the moment
         // the content is actually replaced (stream length drops below the captured
         // baseline) or a short safety window elapses, after which normal
         // classification paints the freshly regenerated command.
-        if (item.dataset.zRegenLen) {
-          const baseLen = Number(item.dataset.zRegenLen);
+        if (item.dataset.ztRegenLen) {
+          const baseLen = Number(item.dataset.ztRegenLen);
           const armedAt = Number(item.dataset.zRegenAt || 0);
           const replaced = txt.length < baseLen - 8;      // old content wiped
           const expired = Date.now() - armedAt > 6000;    // safety fallback
@@ -2230,7 +2230,7 @@
             this.toolBox(item, nm, "err", "stopped", false);
             return;
           }
-          delete item.dataset.zRegenLen;
+          delete item.dataset.ztRegenLen;
           delete item.dataset.zRegenAt;
         }
         // A turn the user manually halted (Stop / native stop) stays "stopped" -
@@ -2253,16 +2253,16 @@
           (item === P.lastAssistant() && P.isGenerating()) ||
           (A.running && A.toolItem === item)
         );
-        if (regenerating) { delete item.dataset.zStopped; forgetHalted(item); }
+        if (regenerating) { delete item.dataset.ztStopped; forgetHalted(item); }
         const stopped = !regenerating && (
-          item.dataset.zStopped === "1" ||
+          item.dataset.ztStopped === "1" ||
           (A.userStopped && item === P.lastAssistant()) ||
           isRememberedHalted(item, txt));
         // Self-heal: a site re-render that swapped this turn's node wiped the
         // dataset marker - re-stamp it so the stop survives the next wipe of
         // the A.userStopped latch (a fresh user message clears it by design).
-        if (stopped && item.dataset.zStopped !== "1") {
-          item.dataset.zStopped = "1";
+        if (stopped && item.dataset.ztStopped !== "1") {
+          item.dataset.ztStopped = "1";
           diag("chip.rehalt", { name: ZTParse.toolNameFromText(txt) });
         }
         // The loop already SETTLED this very call (tool finished, we're waiting
@@ -2389,7 +2389,7 @@
           // re-settles it red, matching what the loop painted live.
           if (ZTParse.isInjectedFeedback(nt) && feedbackIsError(nt)) {
             phase = "err"; detail = "error";
-            if (item.dataset.zphase !== "err") diag("chip.errSettle", { name: ZTParse.toolNameFromText(txt) });
+            if (item.dataset.ztPhase !== "err") diag("chip.errSettle", { name: ZTParse.toolNameFromText(txt) });
           }
         }
         // A command block that is VISIBLE right now (its hide classes live on
@@ -2432,10 +2432,10 @@
           const trailRef = P.chipTrailRef ? P.chipTrailRef(item) : null;
           drifted = chipNow.parentElement === anchor && chipNow.nextElementSibling !== trailRef;
         }
-        if (item.dataset.zphase !== phase || chipGone || rawVisible || catStale || drifted) {
+        if (item.dataset.ztPhase !== phase || chipGone || rawVisible || catStale || drifted) {
           // Tracker: WHY the sweep chose this phase (only when it changes -
           // chipGone/rawVisible repaints of the same phase stay silent).
-          if (item.dataset.zphase !== phase) {
+          if (item.dataset.ztPhase !== phase) {
             // Extra suspicion flag: a command that settled ✓ done while it is
             // still the LAST assistant with NO injected result below it - the
             // exact shape of the "chip shows done but the model is still writing"
@@ -2448,7 +2448,7 @@
               stopped, live, inFlight, resumeGrace, pendingExec,
               isLast: item === P.lastAssistant(), resultAfter,
               gen: P.isGenerating(), run: A.running, starting: A.starting,
-              zStopped: item.dataset.zStopped === "1",
+              ztStopped: item.dataset.ztStopped === "1",
               remembered: isRememberedHalted(item, txt),
               lastGenAgoMs: Date.now() - A.lastGenAt,
               suspectDone,
@@ -2468,9 +2468,9 @@
       // run chip to "stopped" right here, BEFORE that guard. Idempotent: skips
       // once already at the err phase.
       const haltedTurn =
-        item.dataset.zStopped === "1" ||
+        item.dataset.ztStopped === "1" ||
         (A.userStopped && item === P.lastAssistant());
-      if (haltedTurn && P.isAssistantItem(item) && item.dataset.zphase !== "err"
+      if (haltedTurn && P.isAssistantItem(item) && item.dataset.ztPhase !== "err"
           && item.querySelector(".zt-chip")) {
         const tx = item.querySelector(".zt-chip-tx");
         const name = ZTParse.toolNameFromText(txt) || (tx && tx.textContent) || "tool";
@@ -2481,16 +2481,16 @@
       // Transient empty render (Angular swaps a turn's subtree before refilling
       // it): the text vanishes for a frame. Never strip a decorated turn on
       // that - the next sweep re-evaluates it with real content.
-      if (!txt.trim() && (item.dataset.zphase || item.dataset.zs)) return;
+      if (!txt.trim() && (item.dataset.ztPhase || item.dataset.zt)) return;
 
       // 4. Plain text turn. If this node still wears decoration (a recycled
       //    virtualized node), strip it so we never hide genuine content.
-      if (item.dataset.zs || item.dataset.zphase || item.querySelector(".zt-chip")) {
+      if (item.dataset.zt || item.dataset.ztPhase || item.querySelector(".zt-chip")) {
         // Tracker: a decorated node re-classified as PLAIN TEXT (virtualized
         // node recycled, or the turn's command text vanished) - its decoration
-        // (chip + zStopped marker) is stripped here. If a chip "un-settles"
+        // (chip + ztStopped marker) is stripped here. If a chip "un-settles"
         // mysteriously, this is the smoking gun to look for.
-        diag("chip.reset", { was: item.dataset.zphase || item.dataset.zs || "chip-only" });
+        diag("chip.reset", { was: item.dataset.ztPhase || item.dataset.zt || "chip-only" });
         resetDecoration(item);
       }
     },
@@ -2504,13 +2504,13 @@
       // message list. On Arena an A/B comparison renders each candidate as a
       // slide in the carousel's OWN nested <ol>, not the main flex-col-reverse
       // list - so allItems()/classify never see that node and a "run" spinner
-      // left by a Stop would spin forever. zStopped is only ever set on a
+      // left by a Stop would spin forever. ztStopped is only ever set on a
       // deliberate halt, so settling any run-phase chip under such a node is
       // safe wherever it lives. Idempotent: skips once at the err phase.
       for (const chip of document.querySelectorAll(".zt-chip.run")) {
         let item = chip.parentElement;
-        while (item && !(item.dataset && item.dataset.zStopped)) item = item.parentElement;
-        if (item && item.dataset.zphase !== "err") {
+        while (item && !(item.dataset && item.dataset.ztStopped)) item = item.parentElement;
+        if (item && item.dataset.ztPhase !== "err") {
           const tx = chip.querySelector(".zt-chip-tx");
           this.toolBox(item, (tx && tx.textContent) || "tool", "err", "stopped", false);
         }
@@ -3896,8 +3896,8 @@
         A.userStopped = false;
         const it = P.lastAssistant();
         if (it) {
-          delete it.dataset.zStopped; delete it.dataset.zResume;
-          delete it.dataset.zResumeLen; delete it.dataset.zloop;
+          delete it.dataset.ztStopped; delete it.dataset.ztResume;
+          delete it.dataset.ztResumeLen; delete it.dataset.zloop;
           forgetHalted(it);
           // Strip the OLD command's chip immediately. The regenerate reuses this
           // turn node, and without this the previous execute_luau chip (with its
@@ -3914,9 +3914,9 @@
           // stopped chip turns into a grey spinner on the OLD call" flash reported
           // live. Capture the old text length so the sweep can tell the DOM still
           // holds the stale command and keep the coherent red "stopped" look until
-          // Kimi actually replaces it (see the zRegenLen guard in classify).
+          // Kimi actually replaces it (see the ztRegenLen guard in classify).
           try {
-            it.dataset.zRegenLen = String(P.classifyText(it, ".zt-chip").length);
+            it.dataset.ztRegenLen = String(P.classifyText(it, ".zt-chip").length);
             it.dataset.zRegenAt = String(Date.now());
           } catch {}
         }
@@ -4000,9 +4000,9 @@
     if (gen) {
       const item = P.lastAssistant();
       const reply = item ? P.itemText(item) : ""; // non-thinking only
-      const zphase = item && item.dataset.zphase;
+      const ztPhase = item && item.dataset.ztPhase;
       // Skip items already settled (done/err) - don't overwrite the finished chip.
-      if (item && zphase !== "done" && zphase !== "err" && ZTParse.hasToolSignature(reply)) {
+      if (item && ztPhase !== "done" && ztPhase !== "err" && ZTParse.hasToolSignature(reply)) {
         // Live-correct the label as soon as the real name streams in.
         const name = ZTParse.toolNameFromText(reply);
         if (name && name !== "command") setChipLabel(item, name);
@@ -4275,7 +4275,7 @@
       A.userStopped = false;
       A.stop = false;
       const it = P.lastAssistant();   // a real resume → drop the stopped marker
-      if (it) { delete it.dataset.zStopped; forgetHalted(it); }
+      if (it) { delete it.dataset.ztStopped; forgetHalted(it); }
       diag("nativeContinue");
     },
   });
@@ -4288,7 +4288,7 @@
   //   • lastGenAt recency - only resume a turn from a generation in the last
   //     few seconds; a turn rendered by load/scroll has no recent generation.
   //   • turnHalted - the turn itself carries the site's "stopped" marker.
-  // Each turn is still resumed at most once (zResume marker).
+  // Each turn is still resumed at most once (ztResume marker).
   // Freshness window for the resume watchdog. Widened from 8s to 3 minutes
   // (2026-08) because 8s was the ONLY thing standing between an orphaned command
   // and its execution, and it was firing on legitimate work: a long generation
@@ -4300,7 +4300,7 @@
   // nominally protecting: bootBaselineId (a reload-restored generation),
   // maxTurnId (a scrolled-back old turn), the result-below settled-history test
   // (survives a reload, unlike the executed map), the `executed` map, the
-  // zResume dedupe and A.userStopped. As the `executed` map's own comment puts
+  // ztResume dedupe and A.userStopped. As the `executed` map's own comment puts
   // it, re-execution is idempotent regardless of any lastGenAt misfire - "the
   // hard part (is this a live turn?) can be wrong without harm". The window is
   // kept, rather than removed, so a tab left open for hours still never
@@ -4356,9 +4356,9 @@
     // if the turn has GROWN since our last try.
     if (!ZTParse.parseToolCalls(txt).length) return;
     const len = txt.length;
-    if (item.dataset.zResume && Number(item.dataset.zResumeLen || 0) >= len) return;
-    item.dataset.zResume = "1";
-    item.dataset.zResumeLen = String(len);
+    if (item.dataset.ztResume && Number(item.dataset.ztResumeLen || 0) >= len) return;
+    item.dataset.ztResume = "1";
+    item.dataset.ztResumeLen = String(len);
     rememberExecuted(item);
     diag("autoResume", { len });
     // The reply turn is ALREADY present - act on it immediately. Null token makes
