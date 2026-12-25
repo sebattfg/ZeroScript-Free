@@ -1843,6 +1843,7 @@ async def _supervised(name, coro_factory):
 
 async def main():
     print(f"\n{C['cy']}  ZeroTalent Bridge v{BRIDGE_VERSION}{C['reset']}  {C['dim']}- Roblox Studio - ws://{HOST}:{PORT}{C['reset']}\n")
+    print(f"  Pairing token (enter in the ZeroTalent popup): {BRIDGE_TOKEN}\n")
     log(f"===== BRIDGE START  v{BRIDGE_VERSION}  pid={os.getpid()}  log={LOG_PATH} =====", "cy")
     await asyncio.to_thread(_kill_orphan_studio_mcp)
     killed_squatter = await asyncio.to_thread(check_studio_port)
