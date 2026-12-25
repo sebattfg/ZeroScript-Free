@@ -25,34 +25,34 @@ It's a Chrome/Edge browser extension plus a small local bridge that connects the
 The extension is split between a provider-agnostic core and per-AI-site providers:
 
 ```
-core/config.js        system prompt, feedback strings, tool categories (global ZS)
+core/config.js        system prompt, feedback strings, tool categories (global ZT)
 core/parser.js        ZeroTalent command parsing - pure string logic   (global ZTParse)
-core/main.js          agentic loop, UI, camouflage, session state      (uses ZSProvider)
+core/main.js          agentic loop, UI, camouflage, session state      (uses ZTProvider)
 providers/deepseek.js everything DeepSeek-specific: DOM selectors, generation
-                      detection, send mechanics, composer modes…       (global ZSProvider)
+                      detection, send mechanics, composer modes…       (global ZTProvider)
 providers/gemini.js   same interface for Google Gemini (Angular DOM, Quill
-                      composer, code-block masking)                    (global ZSProvider)
+                      composer, code-block masking)                    (global ZTProvider)
 providers/kimi.js     same interface for Kimi / Moonshot AI (Vue DOM, Lexical
-                      composer, segment-code masking)                  (global ZSProvider)
+                      composer, segment-code masking)                  (global ZTProvider)
 providers/glm.js      same interface for GLM / Z.ai (Svelte DOM, code-block
-                      wrapper masking)                                 (global ZSProvider)
+                      wrapper masking)                                 (global ZTProvider)
 providers/qwen.js     same interface for Qwen / chat.qwen.ai (Vue DOM, network-tap
-                      SSE stream, Monaco disposal guard)               (global ZSProvider)
+                      SSE stream, Monaco disposal guard)               (global ZTProvider)
 providers/qwen-net.js MAIN-world fetch tap for Qwen SSE stream        (injected by manifest)
 providers/chatgpt.js  same interface for ChatGPT / chatgpt.com (React DOM,
-                      ProseMirror composer, CodeMirror reply reading) (global ZSProvider)
+                      ProseMirror composer, CodeMirror reply reading) (global ZTProvider)
 providers/chatgpt-cm.js MAIN-world CodeMirror tap: republishes each code block's
                       TRUE document (the rendered DOM truncates long
                       lines)                                          (injected by manifest)
 providers/arena.js    same interface for Arena / arena.ai (React DOM, multi-model
-                      playground, A/B-comparison auto-commit, Direct-mode gate) (global ZSProvider)
+                      playground, A/B-comparison auto-commit, Direct-mode gate) (global ZTProvider)
 providers/meta.js     same interface for Meta AI / meta.ai (React DOM, textarea
-                      composer, JSON-viewer + code-collapse masking)   (global ZSProvider)
+                      composer, JSON-viewer + code-collapse masking)   (global ZTProvider)
 background.js         WebSocket to the local bridge (provider-agnostic)
 ```
 
 `core/main.js` never touches the host site's DOM directly - it only calls the
-`ZSProvider` interface. To integrate another AI site: write a new
+`ZTProvider` interface. To integrate another AI site: write a new
 `providers/<site>.js` exporting the same interface, then add its URL pattern to
 `manifest.json` (`content_scripts` + `host_permissions`) and to
 `PROVIDER_URLS` in `background.js`. No core change required.
@@ -61,7 +61,7 @@ Smoke tests (plain Node, no dependencies - run them from this directory):
 
 - `node test-parser.js` - the command parser (`core/parser.js`).
 - `node test-chatgpt.js` - ChatGPT reply reading (`providers/chatgpt.js`),
-  driven against a stub DOM: CodeMirror line joining, the `data-zs-cm`
+  driven against a stub DOM: CodeMirror line joining, the `data-zt-cm`
   MAIN-world tap that long code blocks depend on, and subtree exclusion.
 
 Both print `PASS`/`FAIL` per case and exit non-zero on failure.
