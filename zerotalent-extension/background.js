@@ -26,6 +26,8 @@ const REQUEST_TIMEOUT_DEFAULT = 130000; // a bit above the 120s tool timeout
 
 let ws = null;
 let connected = false;
+let authRequired = false;
+let authFailed = false;
 let reconnectDelay = RECONNECT_MIN;
 let reconnectTimer = null;
 let heartbeatTimer = null;
@@ -71,12 +73,21 @@ function connect() {
   }
 
   ws.onopen = () => {
-    connected = true;
+    connected = false;
+    authRequired = false;
+    authFailed = false;
     reconnectDelay = RECONNECT_MIN;
     lastMessageAt = Date.now();
-    log("connected to bridge");
-    startHeartbeat();
-    broadcastStatus();
+    chrome.storage.local.get("ztBridgeToken", (data) => {
+      const token = data && data.ztBridgeToken;
+      if (!token || typeof token !== "string") {
+        authRequired = true;
+        broadcastStatus();
+        return;
+      }
+      try { ws.send(JSON.stringify({ type: "auth", token })); }
+      catch (e) { log("authentication send failed", e); try { ws.close(); } catch {} }
+    });
   };
 
   ws.onmessage = (ev) => {
@@ -85,6 +96,22 @@ function connect() {
     try {
       msg = JSON.parse(ev.data);
     } catch {
+      return;
+    }
+    if (msg.type === "auth_ok") {
+      connected = true;
+      authRequired = false;
+      authFailed = false;
+      log("authenticated with bridge");
+      startHeartbeat();
+      broadcastStatus();
+      return;
+    }
+    if (msg.type === "auth_failed") {
+      authFailed = true;
+      authRequired = true;
+      broadcastStatus();
+      try { ws.close(); } catch {}
       return;
     }
     handleBridgeMessage(msg);
@@ -100,7 +127,7 @@ function connect() {
     stopHeartbeat();
     failAllPending("bridge connection closed");
     broadcastStatus();
-    scheduleReconnect();
+    if (!authRequired) scheduleReconnect();
   };
 
   ws.onerror = () => {
@@ -286,7 +313,7 @@ function failAllPending(reason) {
 
 // ── status push to any open DeepSeek tab + popup ─────────────────────────
 function statusObj() {
-  return { type: "zt-status", connected, mcpAlive, studio: studioConnected, studioApp, studioProc, tools: toolsCache.length, servers: serversCache };
+  return { type: "zt-status", connected, authRequired, authFailed, mcpAlive, studio: studioConnected, studioApp, studioProc, tools: toolsCache.length, servers: serversCache };
 }
 
 function broadcastStatus() {
@@ -344,6 +371,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }
       case "reconnect":
         reconnectDelay = RECONNECT_MIN;
+        {
+          const old = ws;
+          ws = null;
+          connected = false;
+          if (old) { old.onclose = null; old.onerror = null; try { old.close(); } catch {} }
+        }
         connect();
         sendResponse({ ok: true });
         break;

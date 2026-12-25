@@ -20,6 +20,8 @@
 # ──────────────────────────────────────────────────────────────────────────
 import asyncio
 import json
+import hmac
+import secrets
 import os
 import queue
 import subprocess
@@ -74,8 +76,39 @@ def _enable_ansi_colors():
 HOST = "127.0.0.1"
 # Keep in sync with zerotalent-extension/manifest.json "version" - printed at
 # startup so a user's terminal output alone tells us which build they're on.
-BRIDGE_VERSION = "1.5.5"
+BRIDGE_VERSION = "1.5.6"
 PORT = int(os.environ.get("ZT_BRIDGE_PORT", "17613"))
+
+
+def _bridge_token_path():
+    """Store the pairing secret outside the project/repository directory."""
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "ZeroTalent", "bridge.token")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "zerotalent", "bridge.token")
+
+
+def _load_or_create_bridge_token():
+    path = _bridge_token_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(secrets.token_urlsafe(32) + "\n")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except FileExistsError:
+        pass
+    with open(path, "r", encoding="utf-8") as f:
+        token = f.read().strip()
+    if len(token) < 32:
+        raise RuntimeError(f"Bridge pairing token is invalid: {path}")
+    return token
+
+
+BRIDGE_TOKEN = _load_or_create_bridge_token()
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 
@@ -1340,8 +1373,25 @@ async def broadcast_status():
 
 async def handler(ws):
     peer = getattr(ws, "remote_address", ("?",))[0]
+    # Authenticate before exposing status, tools, or any MCP operation.
+    try:
+        raw_auth = await asyncio.wait_for(ws.recv(), timeout=5)
+        auth = json.loads(raw_auth)
+        supplied = auth.get("token", "") if isinstance(auth, dict) and auth.get("type") == "auth" else ""
+        if not isinstance(supplied, str) or not hmac.compare_digest(supplied, BRIDGE_TOKEN):
+            await ws.send(json.dumps({"type": "auth_failed"}))
+            await ws.close(code=1008, reason="pairing required")
+            return
+        await ws.send(json.dumps({"type": "auth_ok"}))
+    except Exception:
+        try:
+            await ws.close(code=1008, reason="authentication required")
+        except Exception:
+            pass
+        return
+
     clients.add(ws)
-    log(f"extension connected  ({peer})  [{len(clients)} client(s)]", "gr")
+    log(f"authenticated extension connected  ({peer})  [{len(clients)} client(s)]", "gr")
     try:
         _st = await asyncio.to_thread(probe_studio)
         await ws.send(json.dumps({
@@ -1793,6 +1843,7 @@ async def _supervised(name, coro_factory):
 
 async def main():
     print(f"\n{C['cy']}  ZeroTalent Bridge v{BRIDGE_VERSION}{C['reset']}  {C['dim']}- Roblox Studio - ws://{HOST}:{PORT}{C['reset']}\n")
+    print(f"  Pairing token (enter in the ZeroTalent popup): {BRIDGE_TOKEN}\n")
     log(f"===== BRIDGE START  v{BRIDGE_VERSION}  pid={os.getpid()}  log={LOG_PATH} =====", "cy")
     await asyncio.to_thread(_kill_orphan_studio_mcp)
     killed_squatter = await asyncio.to_thread(check_studio_port)
