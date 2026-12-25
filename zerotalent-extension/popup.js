@@ -28,8 +28,7 @@ function render(s) {
     : "Bridge offline";
   tools.textContent = s.connected ? `${s.tools || 0} tools available` : s.authRequired ? "Copy the token from the bridge terminal." : "Run bridge.py";
   servers.textContent = s.connected
-    ? list.map((x) => `${x.alive ? "●" : "○"} ${x.id} (${x.alive ? x.tools + " tools" : "down"})`).join("
-")
+    ? list.map((x) => `${x.alive ? "●" : "○"} ${x.id} (${x.alive ? x.tools + " tools" : "down"})`).join("\n")
     : "";
 }
 
