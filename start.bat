@@ -2,7 +2,7 @@
 @echo off
 setlocal enabledelayedexpansion
 chcp 65001 >nul
-title ZeroScript Bridge
+title ZeroTalent Bridge
 cd /d "%~dp0"
 
 if not exist "%~dp0logs" mkdir "%~dp0logs" >nul 2>nul
@@ -14,7 +14,7 @@ REM environment must be either ON SCREEN or in this log.
 for /f "tokens=*" %%v in ('ver') do call :log "%%v"
 
 echo.
-echo   === ZeroScript Bridge ===
+echo   === ZeroTalent Bridge ===
 echo.
 
 REM Refuse to run from inside a ZIP preview: Explorer extracts start.bat alone
@@ -201,7 +201,7 @@ echo  ############################################################
 echo  ##                                                        ##
 echo  ##   KEEP THIS TERMINAL OPEN - DO NOT CLOSE THIS WINDOW   ##
 echo  ##                                                        ##
-echo  ##   ZeroScript stops working if you close it. Just       ##
+echo  ##   ZeroTalent stops working if you close it. Just       ##
 echo  ##   minimize this window and leave it running.           ##
 echo  ##                                                        ##
 echo  ############################################################
