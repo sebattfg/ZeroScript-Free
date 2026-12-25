@@ -53,7 +53,7 @@ let studioApp = null;
 let studioProc = null;
 
 function log(...a) {
-  console.log("[zs-bg]", ...a);
+  console.log("[zt-bg]", ...a);
 }
 
 // ── WebSocket lifecycle ─────────────────────────────────────────────────
@@ -286,7 +286,7 @@ function failAllPending(reason) {
 
 // ── status push to any open DeepSeek tab + popup ─────────────────────────
 function statusObj() {
-  return { type: "zs-status", connected, mcpAlive, studio: studioConnected, studioApp, studioProc, tools: toolsCache.length, servers: serversCache };
+  return { type: "zt-status", connected, mcpAlive, studio: studioConnected, studioApp, studioProc, tools: toolsCache.length, servers: serversCache };
 }
 
 function broadcastStatus() {
