@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <style>
-    body { width: 248px; margin: 0; font-family: "Segoe UI", sans-serif; background: #16161a; color: #e8e8ec; }
+    body { width: 280px; margin: 0; font-family: "Segoe UI", sans-serif; background: #16161a; color: #e8e8ec; }
     .wrap { padding: 14px; }
     h1 { font-size: 14px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
     .ver { font-size: 9.5px; font-weight: 500; letter-spacing: 0.2px;
@@ -12,7 +12,7 @@
     .dot { width: 9px; height: 9px; border-radius: 50%; background: #6b7280; }
     .dot.on { background: #34d399; box-shadow: 0 0 8px #34d399; }
     .dot.warn { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
-    .row { font-size: 12px; opacity: 0.85; margin: 6px 0; }
+    .row { font-size: 12px; opacity: 0.85; margin: 6px 0; }\n    input { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 8px; border: 1px solid #444; border-radius: 7px; background: #222228; color: #eee; }
     button { width: 100%; margin-top: 8px; padding: 8px; border: 0; border-radius: 8px; cursor: pointer; font-size: 12px; }
     .ghost { background: rgba(255,255,255,0.08); color: #e8e8ec; }
     .kofi { background: rgba(255,105,135,.16); color: #ff8fa3; border: 1px solid rgba(255,105,135,.4) !important; font-weight: 700; }
@@ -22,7 +22,7 @@
 <body>
   <div class="wrap">
     <h1><span id="dot" class="dot"></span> ZeroTalent <span id="ver" class="ver"></span> <span style="font-size:9px;opacity:.6">DeepSeek</span></h1>
-    <div class="row" id="state">Bridge: …</div>
+    <div class="row" id="state">Bridge: …</div>\n    <div class="row" id="auth-help">Paste the pairing token printed by bridge.py:</div>\n    <input id="bridge-token" type="password" autocomplete="off" spellcheck="false" placeholder="Bridge pairing token" />\n    <button class="ghost" id="save-token">Save pairing token</button>
     <div class="row" id="tools"></div>
     <div class="row" id="servers" style="white-space:pre-line; font-family:ui-monospace,monospace; opacity:0.75"></div>
     <button class="ghost" id="reconnect">↻ Reconnect bridge</button>
