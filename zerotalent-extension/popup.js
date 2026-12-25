@@ -24,10 +24,12 @@ function render(s) {
     ? (ok ? "Connected · Roblox Studio ready"
         : studioOff ? "Studio not connected · enable the MCP server in Studio"
         : "Bridge OK · open Roblox Studio")
-    : s.authRequired ? (s.authFailed ? "Pairing token rejected" : "Pairing required · enter token above")\n    : "Bridge offline";
+    : s.authRequired ? (s.authFailed ? "Pairing token rejected" : "Pairing required · enter token above")
+    : "Bridge offline";
   tools.textContent = s.connected ? `${s.tools || 0} tools available` : s.authRequired ? "Copy the token from the bridge terminal." : "Run bridge.py";
   servers.textContent = s.connected
-    ? list.map((x) => `${x.alive ? "●" : "○"} ${x.id} (${x.alive ? x.tools + " tools" : "down"})`).join("\n")
+    ? list.map((x) => `${x.alive ? "●" : "○"} ${x.id} (${x.alive ? x.tools + " tools" : "down"})`).join("
+")
     : "";
 }
 
