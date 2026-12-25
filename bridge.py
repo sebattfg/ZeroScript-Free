@@ -94,7 +94,7 @@ def _load_or_create_bridge_token():
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         with open(path, "x", encoding="utf-8") as f:
-            f.write(secrets.token_urlsafe(32) + "\\n")
+            f.write(secrets.token_urlsafe(32) + "\n")
         try:
             os.chmod(path, 0o600)
         except OSError:
