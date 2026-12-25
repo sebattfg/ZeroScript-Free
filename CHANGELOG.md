@@ -227,7 +227,7 @@ All notable changes to ZeroTalent Free are documented here.
   leftover Bridge process it can positively identify (by command line, never
   by process name alone) before binding, and falls through to a clear,
   actionable message - with the exact `netstat`/`taskkill` commands and the
-  `ZS_BRIDGE_PORT` override - if the port is held by something else.
+  `ZT_BRIDGE_PORT` override - if the port is held by something else.
 
 ### Fixed
 - **The agent could parse/execute commands while its AI tab was backgrounded
@@ -250,7 +250,7 @@ All notable changes to ZeroTalent Free are documented here.
   frees a previous Bridge still holding the port, and runs `bridge.py`,
   mirroring what `start.bat` already does on Windows. `launch_studio_mcp.py`
   now also locates Roblox Studio's MCP binary inside the macOS app bundle
-  (`RobloxStudio.app/Contents/MacOS/StudioMCP`), with a `ZS_STUDIO_MCP_PATH`
+  (`RobloxStudio.app/Contents/MacOS/StudioMCP`), with a `ZT_STUDIO_MCP_PATH`
   override for non-standard installs.
 - **DeepSeek: outgoing messages are now truncated to fit its input limit.**
   DeepSeek's composer silently refuses to send past 163840 characters
