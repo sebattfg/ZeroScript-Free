@@ -76,7 +76,7 @@ def _enable_ansi_colors():
 HOST = "127.0.0.1"
 # Keep in sync with zerotalent-extension/manifest.json "version" - printed at
 # startup so a user's terminal output alone tells us which build they're on.
-BRIDGE_VERSION = "1.5.5"
+BRIDGE_VERSION = "1.5.6"
 PORT = int(os.environ.get("ZT_BRIDGE_PORT", "17613"))
 
 
