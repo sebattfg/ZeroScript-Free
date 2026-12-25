@@ -75,7 +75,7 @@ HOST = "127.0.0.1"
 # Keep in sync with zerotalent-extension/manifest.json "version" - printed at
 # startup so a user's terminal output alone tells us which build they're on.
 BRIDGE_VERSION = "1.5.5"
-PORT = int(os.environ.get("ZS_BRIDGE_PORT", "17613"))
+PORT = int(os.environ.get("ZT_BRIDGE_PORT", "17613"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 
@@ -2017,7 +2017,7 @@ async def main():
                 f"the port. Close it, then relaunch. To find it:", "yl")
             log(f"      netstat -ano | findstr {PORT}", "yl")
             log(f"      taskkill /F /PID <the pid from the last column>", "yl")
-            log(f"    Or set a different port before start.bat:  set ZS_BRIDGE_PORT=17614", "yl")
+            log(f"    Or set a different port before start.bat:  set ZT_BRIDGE_PORT=17614", "yl")
             return
         raise
 
