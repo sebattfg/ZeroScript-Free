@@ -127,7 +127,7 @@ function connect() {
     stopHeartbeat();
     failAllPending("bridge connection closed");
     broadcastStatus();
-    scheduleReconnect();
+    if (!authRequired) scheduleReconnect();
   };
 
   ws.onerror = () => {
