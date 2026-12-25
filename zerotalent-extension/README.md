@@ -16,7 +16,9 @@ It's a Chrome/Edge browser extension plus a small local bridge that connects the
 2. **Open Roblox Studio** and load a Place
 3. **Enable the MCP server in Roblox Studio** (first time only): click **Assistant AI** in the top bar, then **...** > **Manage MCP Servers** > **Enable Studio as MCP Server**
 4. **Run the Bridge** - double-click `start.bat` (Windows) or `MacOS_Start.command` (macOS); a small window opens, the Bridge is running. On macOS, the first launch shows a Gatekeeper warning (normal for any downloaded script): click **Done**, then **System Settings > Privacy & Security**, scroll down, and click **Open Anyway**.
-5. Copy the **Pairing token** printed in the Bridge window.\n6. Click the ZeroTalent extension icon, paste the token into **Bridge pairing token**, and click **Save pairing token**. The token is stored in browser extension local storage; the Bridge keeps its copy in your user config folder.\n7. **Go to https://chat.deepseek.com** (recommended), https://chatgpt.com, https://gemini.google.com, https://www.kimi.com, https://chat.z.ai, https://chat.qwen.ai, https://arena.ai, or https://www.meta.ai, open a new chat (only works on these exact addresses; on Arena use Direct mode)
+5. Copy the **Pairing token** printed in the Bridge window.
+6. Click the ZeroTalent extension icon, paste the token into **Bridge pairing token**, and click **Save pairing token**. The token is stored in browser extension local storage; the Bridge keeps its copy in your user config folder.
+7. **Go to https://chat.deepseek.com** (recommended), https://chatgpt.com, https://gemini.google.com, https://www.kimi.com, https://chat.z.ai, https://chat.qwen.ai, https://arena.ai, or https://www.meta.ai, open a new chat (only works on these exact addresses; on Arena use Direct mode)
 8. Click **Start session** in the ZeroTalent panel
 9. Type what you want to build
 
