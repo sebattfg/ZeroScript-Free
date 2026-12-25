@@ -15,7 +15,7 @@ set -u
 # where Finder launched it from.
 cd "$(dirname "$0")" || exit 1
 
-BRIDGE_PORT="${ZS_BRIDGE_PORT:-17613}"
+BRIDGE_PORT="${ZT_BRIDGE_PORT:-17613}"
 LOG_DIR="logs"
 LOG_FILE="$LOG_DIR/start.log"
 mkdir -p "$LOG_DIR" 2>/dev/null
