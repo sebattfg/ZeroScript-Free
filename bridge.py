@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import nullcontext
 
 try:
     # Sibling script (same folder as bridge.py, which Python puts on sys.path
@@ -55,22 +56,6 @@ except Exception:
     pass
 
 
-def _enable_ansi_colors():
-    """On Windows, turn on ANSI escape processing so color codes render instead
-    of printing as literal gibberish like "<ESC>[92m". Returns True on success."""
-    if sys.platform != "win32":
-        return True
-    try:
-        import ctypes
-        k = ctypes.windll.kernel32
-        h = k.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
-        mode = ctypes.c_uint32()
-        if not k.GetConsoleMode(h, ctypes.byref(mode)):
-            return False
-        # ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
-        return bool(k.SetConsoleMode(h, mode.value | 0x0004))
-    except Exception:
-        return False
 
 
 HOST = "127.0.0.1"
@@ -116,22 +101,7 @@ CONFIG_PATH = os.path.join(HERE, "config.json")
 # never be edited/removed through the extension (it is what ZeroTalent is FOR).
 PRIMARY_SERVER_ID = "roblox"
 
-if _enable_ansi_colors():
-    C = {
-        "reset": "\033[0m", "dim": "\033[2m", "gr": "\033[92m",
-        "yl": "\033[93m", "rd": "\033[91m", "cy": "\033[96m",
-        # Bold white-on-red: for a non-technical user, an "ACTION NEEDED" step
-        # must look nothing like the routine cyan/yellow status noise around
-        # it, or it gets scrolled past unread (seen live 2026-07-13 - the
-        # toggle instruction and the boot banner's own yellow re-explanation
-        # of the SAME step were visually indistinguishable). Bright-yellow-bg
-        # with black text was tried first but reads as low-contrast/washed
-        # out on several real terminal color schemes (also seen live) - white
-        # on red is the universal high-contrast "act now" pairing.
-        "act": "\033[1m\033[97m\033[41m",
-    }
-else:
-    C = {k: "" for k in ("reset", "dim", "gr", "yl", "rd", "cy", "act")}
+
 
 # Every run appends here (never truncated), so a whole test session - across
 # multiple restarts - stays in one file the user can just send us. Each
@@ -145,74 +115,12 @@ except Exception:
     _log_file = None
 
 
-class _Spinner:
-    """Terminal-only progress indicator for waits that can run several seconds
-    (server launch/handshake, Studio attach grace period) so the console never
-    just sits there looking dead - the #1 thing that makes a user assume the
-    bridge hung and close the window. Purely cosmetic: writes over its own line
-    with \\r, never touches bridge_debug.log, and is skipped entirely when
-    stdout isn't a real console (redirected to a file, no ANSI)."""
-    FRAMES = "|/-\\"
-    # Only ONE spinner may animate at a time: server launches now run in
-    # PARALLEL (see MCPManager.start_all), and several spinners fighting over
-    # the same console line with \r produced interleaved garbage. Whoever
-    # acquires this lock animates; the others silently skip (the log lines
-    # around them still tell the story).
-    _active = threading.Lock()
-
-    def __init__(self, label):
-        self.label = label
-        self._stop = threading.Event()
-        self._thread = None
-        self._owns_lock = False
-
-    def __enter__(self):
-        if sys.stdout.isatty() and _Spinner._active.acquire(blocking=False):
-            self._owns_lock = True
-            self._thread = threading.Thread(target=self._run, daemon=True)
-            self._thread.start()
-        return self
-
-    def __exit__(self, *exc):
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=1.0)
-            # Wipe the spinner line so the next log() line doesn't get glued
-            # onto trailing spinner characters.
-            print("\r" + " " * (len(self.label) + 4) + "\r", end="", flush=True)
-        if self._owns_lock:
-            _Spinner._active.release()
-
-    def _run(self):
-        i = 0
-        while not self._stop.is_set():
-            frame = self.FRAMES[i % len(self.FRAMES)]
-            print(f"\r{C['dim']}{self.label} {frame}{C['reset']}", end="", flush=True)
-            i += 1
-            self._stop.wait(0.15)
-
-
-def _clear_spinner_line():
-    """Wipe whatever a live _Spinner (running on its own thread, mid-frame) left
-    on the current console line via bare \\r writes, so the next print() below
-    doesn't get glued onto its trailing characters - seen live 2026-07-14: an
-    action_banner() fired while '[roblox] starting... -' was still mid-line and
-    the red box rendered smashed onto it instead of starting on a fresh line.
-    \\033[K (clear to end of line) doesn't depend on knowing the spinner's label
-    length the way Spinner.__exit__'s own wipe does."""
-    if sys.stdout.isatty():
-        print("\r\033[K", end="", flush=True)
 
 
 def log(msg, color="dim", terminal=True):
-    """terminal=False: written to bridge_debug.log only, not the console. Use
-    for noisy/technical detail (raw stderr from child MCP servers, per-call
-    traces) that would bury the handful of lines a non-technical user actually
-    needs to read. Nothing is ever lost - it all still lands in the file."""
-    if terminal:
-        _clear_spinner_line()
-        ts = time.strftime("%H:%M:%S")
-        print(f"{C['dim']}{ts}{C['reset']} {C.get(color,'')}{msg}{C['reset']}", flush=True)
+    """Print important messages as plain text and keep detailed logs."""
+    if terminal and color in ("yl", "rd", "gr"):
+        print(msg, flush=True)
     if _log_file:
         try:
             _log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
@@ -222,33 +130,10 @@ def log(msg, color="dim", terminal=True):
 
 
 def action_banner(lines):
-    """Print a step the USER must physically go do, styled so it cannot be
-    mistaken for routine status/warning noise (see the 'act' color above).
-    Framed with blank lines so it visually stands alone in a scrolling
-    terminal - a non-technical user should be able to glance at the window
-    and immediately spot this without reading everything above it.
-
-    Every line (header, content, footer) is padded to the SAME width so the
-    yellow block renders as one clean rectangle - an earlier version padded
-    each line to a fixed guess independently, which produced a ragged block
-    with mismatched edges on a real console (seen live 2026-07-13)."""
-    header = "ACTION NEEDED"
-    width = max([len(header) + 8] + [len(ln) for ln in lines]) + 2
-    top = f">>> {header} " + ">" * max(0, width - len(header) - 5)
-    _clear_spinner_line()
-    print()
-    print(f"{C['act']}  {top.ljust(width)}{C['reset']}")
-    for ln in lines:
-        print(f"{C['act']}  {ln.ljust(width)}{C['reset']}")
-    print(f"{C['act']}  {'>' * width}{C['reset']}")
-    print()
-    if _log_file:
-        try:
-            _log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} ACTION NEEDED: "
-                             f"{' | '.join(lines)}\n")
-            _log_file.flush()
-        except Exception:
-            pass
+    """Print plain-text instructions that require user action."""
+    log("Action required:", "yl")
+    for line in lines:
+        log(f"- {line}", "yl")
 
 
 # Roblox Studio exposes its built-in MCP server on this loopback port. StudioMCP
@@ -847,7 +732,7 @@ class MCPClient:
             for k, v in self.env.items():
                 env[k] = self._resolve(v)
             log(f"[{self.id}] launching  ({' '.join(cmd)})", "cy")
-            with _Spinner(f"    [{self.id}] starting..."):
+            with nullcontext():
                 try:
                     self.proc = subprocess.Popen(
                         cmd,
@@ -1842,9 +1727,10 @@ async def _supervised(name, coro_factory):
 
 
 async def main():
-    print(f"\n{C['cy']}  ZeroTalent Bridge v{BRIDGE_VERSION}{C['reset']}  {C['dim']}- Roblox Studio - ws://{HOST}:{PORT}{C['reset']}\n")
-    print(f"  Pairing token (enter in the ZeroTalent popup): {BRIDGE_TOKEN}\n")
-    log(f"===== BRIDGE START  v{BRIDGE_VERSION}  pid={os.getpid()}  log={LOG_PATH} =====", "cy")
+    print(f"ZeroTalent Bridge v{BRIDGE_VERSION}")
+    print(f"Address: ws://{HOST}:{PORT}")
+    print(f"Pairing token: {BRIDGE_TOKEN}")
+    log(f"Bridge started. Version={BRIDGE_VERSION}, pid={os.getpid()}, log={LOG_PATH}")
     await asyncio.to_thread(_kill_orphan_studio_mcp)
     killed_squatter = await asyncio.to_thread(check_studio_port)
     mgr.load_config()
@@ -1975,7 +1861,7 @@ async def main():
         # "not connected" block first). Give it the same grace period the tools
         # probe already gets before deciding it is a real problem.
         if _st["app"] is False:
-            with _Spinner("    waiting for Roblox Studio to attach..."):
+            with nullcontext():
                 for _ in range(8):
                     await asyncio.sleep(1)
                     _st = await asyncio.to_thread(probe_studio)
@@ -2089,4 +1975,4 @@ if __name__ == "__main__":
         for c in mgr.clients.values():
             c.stop()
     finally:
-        log("===== BRIDGE STOP =====", "cy")
+        log("Bridge stopped.")
