@@ -2,6 +2,7 @@
 @echo off
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
+title ZeroTalent Bridge
 
 if not exist "%~dp0logs" mkdir "%~dp0logs" >nul 2>nul
 set "LOGFILE=%~dp0logs\start.log"
@@ -10,8 +11,6 @@ REM Log the Windows build once per launch - most support requests arrive as a
 REM single terminal screenshot, so anything that identifies the machine's
 REM environment must be either ON SCREEN or in this log.
 for /f "tokens=*" %%v in ('ver') do call :log "%%v"
-
-echo ZeroTalent Bridge
 
 REM Refuse to run from inside a ZIP preview: Explorer extracts start.bat alone
 REM to %TEMP%, so bridge.py is missing and the launch fails with a confusing
