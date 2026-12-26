@@ -117,11 +117,23 @@ except Exception:
 
 
 
+def log(msg, color="dim", terminal=True):
+    """Print important messages as plain text and keep detailed logs."""
+    if terminal and color in ("yl", "rd", "gr"):
+        print(msg, flush=True)
+    if _log_file:
+        try:
+            _log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\\n")
+            _log_file.flush()
+        except Exception:
+            pass
+
+
 def action_banner(lines):
     """Print plain-text instructions that require user action."""
-    log("Action required:")
+    log("Action required:", "yl")
     for line in lines:
-        log(f"- {line}")
+        log(f"- {line}", "yl")
 
 
 # Roblox Studio exposes its built-in MCP server on this loopback port. StudioMCP
