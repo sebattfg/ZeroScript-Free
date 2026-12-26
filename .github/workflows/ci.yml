@@ -1,0 +1,51 @@
+name: Automated checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Syntax and smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check Python syntax
+        run: python -m py_compile bridge.py launch_studio_mcp.py
+
+      - name: Validate JSON files
+        run: |
+          python -m json.tool config.json > /dev/null
+          python -m json.tool zerotalent-extension/manifest.json > /dev/null
+
+      - name: Check JavaScript syntax
+        run: |
+          find zerotalent-extension -name '*.js' -print0 | xargs -0 -n1 node --check
+
+      - name: Check macOS launcher syntax
+        run: bash -n MacOS_Start.command
+
+      - name: Run parser smoke tests
+        working-directory: zerotalent-extension
+        run: node test-parser.js
+
+      - name: Run ChatGPT provider smoke tests
+        working-directory: zerotalent-extension
+        run: node test-chatgpt.js
