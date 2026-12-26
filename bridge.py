@@ -103,16 +103,24 @@ PRIMARY_SERVER_ID = "roblox"
 
 
 
-# Every run appends here (never truncated), so a whole test session - across
-# multiple restarts - stays in one file the user can just send us. Each
-# process start writes a banner (see main()) so restarts are easy to spot.
-LOGS_DIR = os.path.join(HERE, "logs")
-os.makedirs(LOGS_DIR, exist_ok=True)
-LOG_PATH = os.path.join(LOGS_DIR, "bridge_debug.log")
+# Detailed file logging is opt-in. Set "debug_logging": true in config.json
+# to create/update logs/bridge_debug.log. Console status messages are unaffected.
 try:
-    _log_file = open(LOG_PATH, "a", encoding="utf-8", errors="replace")
+    with open(CONFIG_PATH, "r", encoding="utf-8") as _config_file:
+        _initial_config = json.load(_config_file)
+    DEBUG_LOGGING = _initial_config.get("debug_logging", False) is True
 except Exception:
-    _log_file = None
+    DEBUG_LOGGING = False
+
+LOGS_DIR = os.path.join(HERE, "logs")
+LOG_PATH = os.path.join(LOGS_DIR, "bridge_debug.log")
+_log_file = None
+if DEBUG_LOGGING:
+    try:
+        os.makedirs(LOGS_DIR, exist_ok=True)
+        _log_file = open(LOG_PATH, "a", encoding="utf-8", errors="replace")
+    except Exception:
+        _log_file = None
 
 
 
