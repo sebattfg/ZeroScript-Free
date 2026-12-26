@@ -117,6 +117,13 @@ except Exception:
 
 
 
+def action_banner(lines):
+    """Print plain-text instructions that require user action."""
+    log("Action required:")
+    for line in lines:
+        log(f"- {line}")
+
+
 # Roblox Studio exposes its built-in MCP server on this loopback port. StudioMCP
 # (and our bridge, via it) reaches Studio through it.
 STUDIO_MCP_PORT = 13469
