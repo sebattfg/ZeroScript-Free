@@ -1,8 +1,6 @@
 :: SPDX-License-Identifier: GPL-3.0-or-later
 @echo off
 setlocal enabledelayedexpansion
-chcp 65001 >nul
-title ZeroTalent Bridge
 cd /d "%~dp0"
 
 if not exist "%~dp0logs" mkdir "%~dp0logs" >nul 2>nul
@@ -13,9 +11,7 @@ REM single terminal screenshot, so anything that identifies the machine's
 REM environment must be either ON SCREEN or in this log.
 for /f "tokens=*" %%v in ('ver') do call :log "%%v"
 
-echo.
-echo   === ZeroTalent Bridge ===
-echo.
+echo ZeroTalent Bridge
 
 REM Refuse to run from inside a ZIP preview: Explorer extracts start.bat alone
 REM to %TEMP%, so bridge.py is missing and the launch fails with a confusing
@@ -34,7 +30,7 @@ if not exist "%~dp0bridge.py" (
 )
 
 REM --- 1. Find Python ---------------------------------------------------------
-echo   [1/3] Looking for Python...
+echo Checking for Python...
 set "PY="
 
 REM Prefer the py launcher - it never resolves to the Microsoft Store stub.
@@ -76,7 +72,7 @@ REM "call" prefix: when %PY% is a quoted full path (the no-PATH scan case), a
 REM bare quoted command inside for /f trips cmd's leading-quote stripping rule;
 REM call re-parses the line and keeps the quotes intact.
 for /f "tokens=*" %%v in ('call %PY% --version 2^>^&1') do (
-    echo         Found: %PY%  ^(%%v^)
+    echo Python found: %PY% (%%v)
     call :log "Python found: %PY% (%%v)"
 )
 goto :install_deps
@@ -98,7 +94,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo         Not found. Installing via winget...
+echo Python not found. Installing with winget...
 echo.
 winget install --id Python.Python.3.12 --source winget --accept-package-agreements --accept-source-agreements
 if errorlevel 1 call :log "winget install returned an error (see console output above)."
@@ -136,16 +132,16 @@ call :log "FATAL: no usable Python found even after winget install."
 pause
 exit /b 1
 :ready
-echo         Python ready!
+echo Python is ready.
 call :log "Python ready after winget install: %PY%"
 
 :install_deps
 REM --- 2. Install websockets --------------------------------------------------
 echo.
-echo   [2/3] Checking websockets library...
+echo Checking websockets...
 %PY% -c "import websockets" >nul 2>nul
 if errorlevel 1 (
-    echo         Installing websockets - first time only...
+    echo Installing websockets...
     %PY% -m pip install --user websockets
     if errorlevel 1 (
         echo.
@@ -160,12 +156,12 @@ if errorlevel 1 (
         exit /b 1
     )
 )
-echo         OK
+echo websockets is installed.
 call :log "websockets library OK"
 
 REM --- 3. Run the bridge ------------------------------------------------------
 echo.
-echo   [3/3] Starting bridge...
+echo Starting bridge...
 
 REM If a previous bridge is already listening on 17613, say so instead of
 REM silently killing it - a double-launch is easy to do by mistake (e.g.
@@ -175,8 +171,7 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr :17613 ^| findstr LISTENING 2
     set "OLDPID=%%a"
 )
 if defined OLDPID (
-    echo         A previous bridge ^(pid !OLDPID!^) is already running on this port.
-    echo         Replacing it with this new instance...
+    echo Previous bridge found (pid !OLDPID!). Restarting it...
     call :log "Killing previous bridge instance (pid !OLDPID!) on port 17613."
     taskkill /F /T /PID !OLDPID! >nul 2>nul
     REM Give Windows a moment to actually free the socket before we rebind it.
@@ -196,16 +191,7 @@ if defined OLDPID (
     )
 )
 
-echo.
-echo  ############################################################
-echo  ##                                                        ##
-echo  ##   KEEP THIS TERMINAL OPEN - DO NOT CLOSE THIS WINDOW   ##
-echo  ##                                                        ##
-echo  ##   ZeroTalent stops working if you close it. Just       ##
-echo  ##   minimize this window and leave it running.           ##
-echo  ##                                                        ##
-echo  ############################################################
-echo.
+
 call :log "Launching bridge.py with %PY%"
 %PY% "%~dp0bridge.py"
 REM Show the exit code ON SCREEN, not only in the log: a screenshot of this
@@ -214,15 +200,13 @@ REM does not say whether it crashed (non-zero) or was closed normally.
 set "BRIDGE_EXIT=%errorlevel%"
 call :log "bridge.py exited with code %BRIDGE_EXIT%"
 
-echo.
 if not "%BRIDGE_EXIT%"=="0" (
-    echo   Bridge stopped with ERROR code %BRIDGE_EXIT% - scroll up for the Python
-    echo   error message and include THIS WHOLE WINDOW in any bug report.
-    echo   Log file: logs\start.log
+    echo Bridge stopped with error code %BRIDGE_EXIT%.
+    echo See logs\start.log for details.
 ) else (
-    echo   Bridge stopped normally.
+    echo Bridge stopped.
 )
-echo   Press any key to close.
+echo Press any key to close.
 pause >nul
 exit /b 0
 
