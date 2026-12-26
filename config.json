@@ -1,4 +1,5 @@
 {
+  "debug_logging": false,
   "mcpServers": {
     "roblox": {
       "command": "launch_studio_mcp.py",
