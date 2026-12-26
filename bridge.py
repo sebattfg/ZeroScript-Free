@@ -123,7 +123,7 @@ def log(msg, color="dim", terminal=True):
         print(msg, flush=True)
     if _log_file:
         try:
-            _log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\\n")
+            _log_file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
             _log_file.flush()
         except Exception:
             pass
