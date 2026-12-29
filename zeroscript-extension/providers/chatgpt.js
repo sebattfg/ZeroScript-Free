@@ -63,11 +63,11 @@ const ZSProvider = (() => {
   let diag = () => {}; // injected by core via init()
 
   const S = {
-    msg: "[data-message-author-role]",
+    msg: '[data-transcript-key^="user-message-"], [data-transcript-key^="assistant-message-"]',
     userRole: "user",
     assistantRole: "assistant",
-    reply: ".markdown",
-    editor: "#prompt-textarea",
+    reply: "[data-response-body]",
+    editor: 'div.ProseMirror[role="textbox"][aria-label="Ask ChatGPT"]',
     // The ONE submit control; its data-testid says whether it is currently a
     // send or a stop button (see isStopBtn). Id first - it survives testid churn.
     submitBtn: "#composer-submit-button, button[data-testid='send-button'], button[data-testid='stop-button']",
@@ -115,7 +115,10 @@ const ZSProvider = (() => {
   };
 
   // ── Turn classification ───────────────────────────────────────────────────
-  const role = (item) => (item && item.getAttribute ? item.getAttribute("data-message-author-role") : null);
+  const role = (item) => {
+  const heading = item?.querySelector?.("[data-conversation-role]");
+  return heading?.getAttribute("data-conversation-role") || null;
+  };
   const isUserItem = (item) => role(item) === S.userRole;
   const isAssistantItem = (item) => role(item) === S.assistantRole;
 
@@ -242,7 +245,7 @@ const ZSProvider = (() => {
   // apply here (Number(uuid) is NaN and that guard is skipped) - the
   // settled-history guard covers the same case provider-agnostically.
   const itemKey = (item) =>
-    (item && item.getAttribute ? item.getAttribute("data-message-id") : null) || null;
+    item?.closest?.("[data-turn-key]")?.getAttribute("data-turn-key") || null;
   const lastAssistantId = () => itemKey(lastAssistant());
 
   const chatIsEmpty = () => allItems().length === 0;
@@ -646,7 +649,9 @@ const ZSProvider = (() => {
   function enforceComposer() { return { ready: true }; }
   async function ensureComposerReady(reason) {
     diag("mode_ready", { reason, provider: "chatgpt" });
-    return { ready: !!getEditor() };
+    const ready = await waitFor(() => !!getEditor(), 5000);
+    diag("composer_ready_result", { reason, provider: "chatgpt", ready });
+    return { ready };
   }
 
   // ── Error / limit detection (site chrome only) ────────────────────────────
@@ -944,7 +949,7 @@ const ZSProvider = (() => {
       if (d) diag = d;
       // Version beacon: stamp the loaded build onto <html> so a reload can be
       // confirmed from the page (read document.documentElement.dataset.zsGptVer).
-      try { document.documentElement.setAttribute("data-zs-gpt-ver", "2026-08-13_cmtap+toolkey"); } catch {}
+      try { document.documentElement.setAttribute("data-zs-gpt-ver", "2026-12-28_dom-migration-1"); } catch {}
     },
     // turns
     allItems, isUserItem, isAssistantItem, itemText, classifyText,
